@@ -112,6 +112,28 @@ joystick.addEventListener("pointerup", stopJoystick);
 joystick.addEventListener("pointercancel", stopJoystick);
 lookButton.addEventListener("click", () => { cameraYaw = 0; });
 
+// Drag on the open screen to rotate the third-person camera.
+let lookPointerId = null;
+let lastLookX = 0;
+root.addEventListener("pointerdown", event => {
+  if (event.target.closest("#joystick, #look")) return;
+  lookPointerId = event.pointerId;
+  lastLookX = event.clientX;
+  root.setPointerCapture(lookPointerId);
+});
+root.addEventListener("pointermove", event => {
+  if (event.pointerId !== lookPointerId) return;
+  const deltaX = event.clientX - lastLookX;
+  cameraYaw -= deltaX * 0.006;
+  lastLookX = event.clientX;
+});
+function stopLooking(event) {
+  if (event.pointerId !== lookPointerId) return;
+  lookPointerId = null;
+}
+root.addEventListener("pointerup", stopLooking);
+root.addEventListener("pointercancel", stopLooking);
+
 const clock = new THREE.Clock();
 const desiredCamera = new THREE.Vector3();
 function animate() {
