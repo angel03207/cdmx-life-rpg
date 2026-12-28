@@ -5,8 +5,8 @@ import * as THREE from "../vendor/three/build/three.module.js";
 export const U = 2.60 / 1.75;
 const streetCenters=[-60,0,60];
 const streetHalf=c=>c===0?7:5.5;
-export function buildBarrio(scene){
-  let seed=92026;
+export function buildBarrio(scene,options={}){
+  let seed=options.seed??92026;
   const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   const pick=a=>a[Math.floor(rnd()*a.length)];
   const group=new THREE.Group();group.name="Barrio CDMX V1";scene.add(group);
@@ -38,7 +38,7 @@ export function buildBarrio(scene){
   function obstacle(x,z,w,d,top){colliders.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,top});}
   const asphalt=0x43464a,concrete=0xa7a49d,paving=0xbab5a7,curb=0xd4cdbd;
   // Continuous ground and a 3 x 3 connected road grid.
-  box(concrete,0,.045,0,220,.09,220);
+  box(concrete,0,.045,0,options.tile?190:220,.09,options.tile?190:220);
   for(const c of streetCenters){
     const h=streetHalf(c);
     box(asphalt,c,.105,0,h*2,.03,190);
@@ -244,11 +244,11 @@ export function surfaceHeight(x,z){
 function blocked(x,z,colliders,r){
   return colliders.some(b=>x>b.minX-r&&x<b.maxX+r&&z>b.minZ-r&&z<b.maxZ+r);
 }
-export function moveWithCollisions(p,v,dt,colliders){
+export function moveWithCollisions(p,v,dt,colliders,limits={minX:-92,maxX:92,minZ:-92,maxZ:92}){
   const r=.39;
-  const x=THREE.MathUtils.clamp(p.x+v.x*dt,-92,92);
+  const x=THREE.MathUtils.clamp(p.x+v.x*dt,limits.minX,limits.maxX);
   if(!blocked(x,p.z,colliders,r))p.x=x;else v.x=0;
-  const z=THREE.MathUtils.clamp(p.z+v.z*dt,-92,92);
+  const z=THREE.MathUtils.clamp(p.z+v.z*dt,limits.minZ,limits.maxZ);
   if(!blocked(p.x,z,colliders,r))p.z=z;else v.z=0;
 }
 // Shorten the camera orbit if a facade or stall lies between camera and hero.
