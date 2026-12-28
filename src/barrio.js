@@ -207,7 +207,7 @@ export function buildBarrio(scene){
   for(const [x,z,c] of [[-8.3,22,0xb54e43],[8.3,-29,0x496f9a],[-8.3,-41,0xd4a145]]){
     const w=1.35*U,d=1.15*U,top=2.10*U;
     // Keep stalls on the pavement with a small solid table footprint.
-    box(0x80766a,x,.29+.78*U,z,w,.12,d,true);
+    box(0x80766a,x,.29+.78*U,z,w,.12,d,0,true);
     for(const a of [-1,1])for(const b of [-1,1]){
       box(0x53595a,x+a*w*.43,.29+top/2,z+b*d*.43,.055,top,.055);
     }
@@ -239,7 +239,7 @@ export function buildBarrio(scene){
 export function surfaceHeight(x,z){
   const onRoad=streetCenters.some(c=>Math.abs(x-c)<=streetHalf(c)||Math.abs(z-c)<=streetHalf(c));
   if(onRoad)return .12;
-  return streetCenters.some(c=>Math.abs(x-c)<streetHalf(c)+2.5||Math.abs(z-c)<streetHalf(c)+2.5)?.29:.09;
+  return streetCenters.some(c=>Math.abs(x-c)<streetHalf(c)+2.5||Math.abs(z-c)<streetHalf(c)+2.5) ? .29 : .09;
 }
 function blocked(x,z,colliders,r){
   return colliders.some(b=>x>b.minX-r&&x<b.maxX+r&&z>b.minZ-r&&z<b.maxZ+r);
