@@ -17,10 +17,13 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc2d3);
 scene.fog = new THREE.Fog(0x9bc2d3, 38, 115);
 
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 250);
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 250);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 root.prepend(renderer.domElement);
@@ -29,13 +32,58 @@ scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x59634c, 2));
 const sun = new THREE.DirectionalLight(0xffedcf, 2.2);
 sun.position.set(-25, 40, 20);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -35;
+sun.shadow.camera.right = 35;
+sun.shadow.camera.top = 35;
+sun.shadow.camera.bottom = -35;
+sun.shadow.bias = -0.00015;
 scene.add(sun);
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x667b62 }));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
+
+// A more readable city street: asphalt texture-like markings and curb accents.
+const curbMat = new THREE.MeshStandardMaterial({ color: 0xddd5c5, roughness: 0.95 });
+const yellowPaint = new THREE.MeshStandardMaterial({ color: 0xe8bd48, roughness: 0.85 });
+for (let side of [-1, 1]) {
+  block(0.22, 0.18, 190, side * 7.15, 0.16, 0, curbMat, false);
+  block(0.12, 0.025, 190, side * 6.7, 0.14, 0, yellowPaint, false);
+}
+// Street lamps and small trees make the avenue feel less like a test grid.
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x343b40, metalness: 0.45, roughness: 0.55 });
+const leafMat = new THREE.MeshStandardMaterial({ color: 0x47734b, roughness: 1 });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x70513a, roughness: 1 });
+for (let z = -42; z <= 42; z += 28) {
+  for (const side of [-1, 1]) {
+    const x = side * 8.8;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 5.2, 8), poleMat);
+    pole.position.set(x, 2.6, z);
+    pole.castShadow = true;
+    scene.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.07, 0.07), poleMat);
+    arm.position.set(x - side * 0.38, 5.1, z);
+    scene.add(arm);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.28), new THREE.MeshStandardMaterial({ color: 0xffe6a6, emissive: 0x7a5522, emissiveIntensity: 0.25 }));
+    lamp.position.set(x - side * 0.78, 5.03, z);
+    scene.add(lamp);
+  }
+}
+for (let z = -38; z <= 38; z += 25) {
+  for (const side of [-1, 1]) {
+    const x = side * 12.5;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.2, 7), trunkMat);
+    trunk.position.set(x, 1.1, z);
+    trunk.castShadow = true;
+    scene.add(trunk);
+    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 1), leafMat);
+    crown.position.set(x, 3, z);
+    crown.castShadow = true;
+    scene.add(crown);
+  }
+}
 
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x30363b, roughness: 0.95 });
 const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xb9b6a9 });
@@ -239,10 +287,10 @@ function animate() {
   }
   // Órbita real alrededor del personaje: pitch negativo mira hacia arriba.
   const target = new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z);
-  const horizontalDistance = 8 * Math.cos(cameraPitch);
+  const horizontalDistance = 6.2 * Math.cos(cameraPitch);
   desiredCamera.set(
     target.x + Math.sin(cameraYaw) * horizontalDistance,
-    target.y + 8 * Math.sin(cameraPitch),
+    target.y + 6.2 * Math.sin(cameraPitch),
     target.z + Math.cos(cameraYaw) * horizontalDistance
   );
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
