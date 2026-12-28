@@ -1271,7 +1271,7 @@ function updateHeroAnimation(delta, movementSpeed){
     const phase=(walk.time/walkDuration)%1;
     run.time=phase*runDuration;
     const walkRate=THREE.MathUtils.clamp(movementSpeed/2.2,.30,1.50);
-    const runRate=THREE.MathUtils.clamp(movementSpeed/4.5,.50,1.20);
+    const runRate=THREE.MathUtils.clamp(movementSpeed/4.5,.50,1.75);
     const cyclesPerSecond=THREE.MathUtils.lerp(walkRate/walkDuration,runRate/runDuration,running);
     walk.setEffectiveTimeScale(cyclesPerSecond*walkDuration);
     run.setEffectiveTimeScale(cyclesPerSecond*runDuration);
@@ -1379,6 +1379,66 @@ addEventListener("keydown",e=>{if(e.code==="Space"&&!e.repeat&&e.target?.tagName
 const hint=document.querySelector("#hint");if(hint)hint.textContent="Joystick: caminar/correr · Arrastra: mirar · Saltar";
 const hud=document.querySelector("#hud");if(hud)hud.style.maxWidth="calc(100% - 154px)";
 const status = document.querySelector("#status");
+let sprintEnabled=false;
+const sprintButton=document.createElement("button");
+sprintButton.id="sprint";sprintButton.type="button";sprintButton.textContent="Sprint";
+Object.assign(sprintButton.style,{position:"absolute",right:"max(100px, calc(env(safe-area-inset-right) + 90px))",bottom:"0px",width:"68px",height:"54px",border:"1px solid #ffffffaa",borderRadius:"27px",color:"white",background:"#101820bb",font:"700 12px system-ui",pointerEvents:"auto",touchAction:"manipulation"});
+document.querySelector("#controls").append(sprintButton);
+function setSprint(on){sprintEnabled=on;sprintButton.textContent=on?"Sprint ON":"Sprint";sprintButton.style.background=on?"#946717e8":"#101820bb";sprintButton.setAttribute("aria-pressed",String(on));}
+setSprint(false);
+sprintButton.addEventListener("pointerdown",e=>e.stopPropagation());
+sprintButton.addEventListener("click",()=>setSprint(!sprintEnabled));
+const mapButton=document.createElement("button");
+mapButton.id="city-map";mapButton.type="button";mapButton.textContent="Mapa";
+Object.assign(mapButton.style,{position:"absolute",left:"max(16px, env(safe-area-inset-left))",top:"calc(max(10px, env(safe-area-inset-top)) + 54px)",zIndex:"4",padding:"8px 13px",border:"1px solid #ffffffaa",borderRadius:"8px",color:"white",background:"#101820bb",font:"700 12px system-ui",touchAction:"manipulation"});
+root.append(mapButton);
+mapButton.addEventListener("pointerdown",e=>e.stopPropagation());
+const panel=document.createElement("section");panel.id="city-map-panel";
+Object.assign(panel.style,{position:"absolute",inset:"0",zIndex:"100",background:"#101820f5",color:"#f3f3ef",padding:"max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))",display:"none",overflow:"auto",touchAction:"pan-y"});
+panel.addEventListener("pointerdown",e=>e.stopPropagation());
+root.append(panel);
+const header=document.createElement("div");Object.assign(header.style,{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"8px"});
+const title=document.createElement("strong");title.textContent="CDMX · Tepito / Cuauhtémoc";
+const close=document.createElement("button");close.textContent="Cerrar ×";
+Object.assign(close.style,{background:"#354553",color:"white",border:0,borderRadius:"6px",padding:"8px 12px"});
+header.append(title,close);panel.append(header);
+const body=document.createElement("div");Object.assign(body.style,{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:"12px"});panel.append(body);
+const mapCanvas=document.createElement("canvas");mapCanvas.width=320;mapCanvas.height=320;
+Object.assign(mapCanvas.style,{width:"min(100%, 40vh, 300px)",height:"auto",border:"1px solid #536772",borderRadius:"8px"});body.append(mapCanvas);
+const choices=document.createElement("div");Object.assign(choices.style,{flex:"1 1 170px",minWidth:"0"});body.append(choices);
+const sub=document.createElement("div");sub.textContent="Viaje rápido · selecciona un destino";sub.style.fontSize="12px";choices.append(sub);
+const destinations=[["Centro del barrio",0,0],["Avenida norte",0,-60],["Avenida sur",0,60],["Cruce poniente",-60,0],["Cruce oriente",60,0]];
+for(const [name,x,z] of destinations){
+  const btn=document.createElement("button");btn.type="button";btn.textContent=name;
+  Object.assign(btn.style,{display:"inline-block",margin:"5px 5px 0 0",padding:"8px 10px",background:"#334956",color:"white",border:"1px solid #708590",borderRadius:"7px",font:"600 12px system-ui"});
+  btn.addEventListener("click",()=>travelTo(x,z));choices.append(btn);
+}
+const future=document.createElement("p");future.textContent="Expansiones del mapa original: Centro Histórico, Polanco, Santa Fe, Coyoacán, Iztapalapa, aeropuerto, Xochimilco y las demás alcaldías. Próximamente.";
+Object.assign(future.style,{fontSize:"11px",lineHeight:"1.4",color:"#bfcbd1",margin:"8px 0"});choices.append(future);
+let mapOpen=false;
+function drawDistrictMap(){
+  const g=mapCanvas.getContext("2d"),w=320,scale=1.55,px=x=>160+x*scale,pz=z=>160+z*scale;
+  g.fillStyle="#a39b85";g.fillRect(0,0,w,w);
+  g.fillStyle="#414950";for(const c of [-60,0,60]){const h=c===0?7:5.5;g.fillRect(px(c-h),pz(-95),2*h*scale,190*scale);g.fillRect(px(-95),pz(c-h),190*scale,2*h*scale);}
+  g.fillStyle="#d1b28d";
+  for(const b of colliders){if(b.maxX-b.minX<3||b.maxZ-b.minZ<3)continue;g.fillRect(px(b.minX),pz(b.minZ),(b.maxX-b.minX)*scale,(b.maxZ-b.minZ)*scale);}
+  for(const [name,x,z] of destinations){g.fillStyle="#ffd166";g.beginPath();g.arc(px(x),pz(z),4.2,0,Math.PI*2);g.fill();g.strokeStyle="#26343e";g.stroke();}
+  g.fillStyle="#67ddff";g.beginPath();g.arc(px(player.position.x),pz(player.position.z),5,0,Math.PI*2);g.fill();g.strokeStyle="#111e29";g.lineWidth=2;g.stroke();
+  g.fillStyle="#fff";g.font="bold 12px system-ui";g.fillText("N ↑",12,18);
+}
+function stopMapMovement(){
+  moveX=moveY=0;pointerId=null;lookPointerId=null;velocity.set(0,0,0);stick.style.transform="translate(0,0)";
+}
+function showMap(open){mapOpen=open;stopMapMovement();panel.style.display=open?"block":"none";if(open)drawDistrictMap();}
+function travelTo(x,z){
+  if(colliders.some(b=>x>b.minX-.5&&x<b.maxX+.5&&z>b.minZ-.5&&z<b.maxZ+.5))return;
+  showMap(false);
+  jump.height=0;jump.velocity=0;jump.airborne=false;jump.landing=0;jump.buffer=0;
+  floorY=surfaceHeight(x,z);player.position.set(x,floorY,z);
+  const yaw=cameraYaw;
+  camera.position.set(x+Math.sin(yaw)*3.85,floorY+2.1,z+Math.cos(yaw)*3.85);
+}
+mapButton.addEventListener("click",()=>showMap(true));close.addEventListener("click",()=>showMap(false));
 let moveX = 0, moveY = 0, pointerId = null;
 let cameraYaw = Math.PI;
 let cameraPitch = 0.18;
@@ -1418,7 +1478,7 @@ let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
-  if (lookPointerId!==null || event.target.closest("#joystick, #look, #jump, #import-hero, #toggle-hero-cap, #toggle-hero-tattoo")) return;
+  if (lookPointerId!==null || event.target.closest("#joystick, #look, #jump, #sprint, #city-map, #city-map-panel, #import-hero, #toggle-hero-cap, #toggle-hero-tattoo")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
   lastLookY = event.clientY;
@@ -1453,10 +1513,10 @@ function animate() {
   const delta=Math.min(clock.getDelta(),.04);
   idleTime+=delta;
   stepJump(delta);
-  const len=Math.hypot(moveX,moveY);
+  const len=mapOpen?0:Math.hypot(moveX,moveY);
   const strength=THREE.MathUtils.clamp((len-.10)/.90,0,1);
   const run=THREE.MathUtils.smoothstep(strength,.70,1);
-  const goal=strength*(2.7+run*2.0);
+  const goal=strength*(2.7+run*(sprintEnabled?5.1:2.0));
   const ease=1-Math.exp(-12*delta);
   const movementEase=1-Math.exp(-(jump.airborne?3.8:strength>0?8.5:13)*delta);
   if(strength>0){
@@ -1474,7 +1534,7 @@ function animate() {
   if(Math.abs(player.position.z)>=92&&Math.sign(velocity.z)===Math.sign(player.position.z))velocity.z=0;
   speed=velocity.length();
   gait=THREE.MathUtils.lerp(gait,Math.min(speed/1.5,1),ease);
-  walkTime+=delta*(5.8+3.3*run)*gait;
+  walkTime+=delta*(5.8+3.3*run)*gait*(1+THREE.MathUtils.smoothstep(speed,4.7,7.8)*.5);
   for(let i=0;i<2;i++){
     const phase=walkTime+i*Math.PI;
     const swing=Math.sin(phase);
@@ -1503,8 +1563,8 @@ function animate() {
   if(idleTime>=nextBlink){blinkStart=idleTime;nextBlink=idleTime+3.2+Math.random()*2.6;}
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
-  const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
-  const hudText=mode+" · Barrio V1 · "+heroState;
+  const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>5.0?"Sprint":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
+  const hudText=mode+" · Tepito · "+heroState;
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);
