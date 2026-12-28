@@ -685,11 +685,11 @@ function fitBackwardCap(holder, model) {
 // Optional Meshy assets. Activate with ?hero=meshy after exporting all files.
 // The current local rig remains the default until the Meshy GLBs are available.
 const meshyAssetURL=name=>new URL("../assets/"+name,import.meta.url).href;
-async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("hero")==="meshy"){
+async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("hero")==="meshy", localBuffer=null){
   try {
     const loader=new GLTFLoader();
-    const gltf=await loader.loadAsync(useMeshy?meshyAssetURL("hero-meshy.glb"):heroAssetURL);
-    if(useMeshy){
+    const gltf=localBuffer ? await loader.parseAsync(localBuffer,"") : await loader.loadAsync(useMeshy?meshyAssetURL("hero-meshy.glb"):heroAssetURL);
+    if(useMeshy && !localBuffer){
       // Meshy can export animations in separate GLBs sharing the same skeleton.
       for(const [name,pattern] of [["walk",/walk/i],["run",/run|jog/i]]){
         if(gltf.animations.some(clip=>pattern.test(clip.name)))continue;
@@ -718,12 +718,12 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     holder.add(model);
     let capReady=false;
     // Meshy already includes its cap and clothes in the exported mesh.
-    if(!useMeshy){
+    if(!useMeshy && !localBuffer){
       try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
     }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
-    const walk=clipFor(/walk/i),run=clipFor(/run|jog/i),idle=clipFor(/idle|stand|breath/i);
+    const walk=clipFor(/^walk$/i)||clipFor(/walk/i),run=clipFor(/^run$/i)||clipFor(/run|jog/i),idle=clipFor(/^idle$/i)||clipFor(/idle|stand|breath/i);
     if(!walk||!run)throw new Error("Walk/run clips unavailable");
     // Keep root translation in place; the joystick owns world movement.
     const inPlace=clip=>{
@@ -740,11 +740,14 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     heroActions={idle:mixer.clipAction(idleClip),walk:mixer.clipAction(inPlace(walk)),run:mixer.clipAction(inPlace(run))};
     if(!idle){heroActions.idle.time=idleClip.duration*.24;heroActions.idle.paused=true;}
     heroActions.idle.play();heroCurrent=heroActions.idle;
+    if(heroMixer){heroMixer.stopAllAction();if(heroModel)player.remove(heroModel);}
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
-    heroModel=holder;heroMixer=mixer;heroState=useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
+    heroModel=holder;heroMixer=mixer;heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
+    return true;
   }catch(error){
+    if(localBuffer){console.warn("CDMX: local import failed",error);return false;}
     if(useMeshy){
       console.warn("CDMX Meshy: export unavailable or incompatible; using local rig",error);
       return loadHeroModel(false);
@@ -767,7 +770,55 @@ function updateHeroAnimation(delta,strength,run){
   if(mode==="run")next.setEffectiveTimeScale(.85+run*.2);
   heroMixer.update(delta);
 }
-loadHeroModel();
+// Import a user-owned GLB directly from Files. Never upload it to a server.
+const baseHeroReady=loadHeroModel();
+function heroStorage(mode, operation){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open("cdmx-local-assets",1);
+    req.onupgradeneeded=()=>req.result.createObjectStore("models");
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result;
+      const tx=db.transaction("models",mode);
+      const request=operation(tx.objectStore("models"));
+      tx.oncomplete=()=>{db.close();resolve(request.result);};
+      tx.onerror=()=>{db.close();reject(tx.error);};
+      tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+  });
+}
+const heroPicker=document.createElement("input");
+heroPicker.type="file";heroPicker.accept=".glb,model/gltf-binary";heroPicker.hidden=true;
+const heroButton=document.createElement("button");
+heroButton.id="import-hero";heroButton.type="button";heroButton.textContent="Importar personaje";
+Object.assign(heroButton.style,{position:"absolute",top:"calc(env(safe-area-inset-top, 0px) + 12px)",right:"calc(env(safe-area-inset-right, 0px) + 12px)",zIndex:"50",padding:"10px 12px",background:"#182331",color:"#fff",border:"1px solid #aab8c9",borderRadius:"10px",font:"600 12px system-ui",touchAction:"manipulation"});
+heroButton.addEventListener("pointerdown",e=>e.stopPropagation());
+heroButton.addEventListener("click",()=>heroPicker.click());
+root.append(heroPicker,heroButton);
+async function restoreLocalHero(){
+  try{
+    const saved=await heroStorage("readonly",store=>store.get("hero"));
+    if(saved instanceof ArrayBuffer && await loadHeroModel(false,saved))heroButton.textContent="Cambiar personaje";
+  }catch(error){console.info("CDMX: local storage unavailable",error);}
+}
+const localHeroReady=baseHeroReady.then(restoreLocalHero);
+heroPicker.addEventListener("change",async()=>{
+  const file=heroPicker.files?.[0];
+  if(!file)return;
+  heroButton.disabled=true;heroButton.textContent="Importando…";
+  try{
+    await localHeroReady;
+    if(file.size>30*1024*1024)throw new Error("El archivo supera 30 MB");
+    const bytes=await file.arrayBuffer();
+    if(bytes.byteLength<12||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw new Error("Selecciona un archivo GLB válido");
+    if(!await loadHeroModel(false,bytes))throw new Error("El modelo necesita esqueleto y animaciones de caminar y correr");
+    try{await heroStorage("readwrite",store=>store.put(bytes,"hero"));}catch(error){console.info("CDMX: could not persist hero",error);}
+    heroButton.textContent="Cambiar personaje";
+  }catch(error){
+    heroButton.textContent="Importar personaje";
+    alert("No se pudo importar: "+error.message);
+  }finally{heroPicker.value="";heroButton.disabled=false;}
+});
 
 let walkTime = 0;
 let idleTime = 0;
