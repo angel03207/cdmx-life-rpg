@@ -1,15 +1,5 @@
-let THREE;
-try {
-  THREE = await import("https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js");
-} catch (primaryError) {
-  try {
-    THREE = await import("https://unpkg.com/three@0.160.0/build/three.module.js");
-  } catch (fallbackError) {
-    const loading = document.querySelector("#loading");
-    if (loading) loading.textContent = "No se pudo cargar el motor 3D. Revisa tu conexión e inténtalo de nuevo.";
-    throw fallbackError;
-  }
-}
+import * as THREE from "../vendor/three/build/three.module.js";
+import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
@@ -627,7 +617,7 @@ let heroState="Cargando modelo V6…";
 const oldCharacterParts=player.children.slice();
 // Hide skin underneath the old outfit to prevent visible intersections.
 for(const mesh of bodyMeshes)if(mesh.name==="body.torso"||mesh.name.startsWith("body.leg."))mesh.visible=false;
-const heroAssetURL="https://raw.githubusercontent.com/angel03207/cdmx-life-rpg/main/assets/hero-base.glb";
+const heroAssetURL=new URL("../assets/hero-base.glb",import.meta.url).href;
 
 // V7: original urban accessory, fitted to the imported head in rest pose.
 // Coordinates are measured after normalizing the imported character's height.
@@ -694,11 +684,8 @@ function fitBackwardCap(holder, model) {
 
 async function loadHeroModel(){
   try {
-    const {GLTFLoader}=await import("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js");
     const loader=new GLTFLoader();
-    let gltf;
-    try{gltf=await loader.loadAsync(new URL("../assets/hero-base.glb",import.meta.url).href);}
-    catch(localError){gltf=await loader.loadAsync(heroAssetURL);}
+    const gltf=await loader.loadAsync(heroAssetURL);
     const model=gltf.scene;
     model.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(model);
