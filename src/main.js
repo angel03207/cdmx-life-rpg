@@ -218,33 +218,47 @@ function profilePart(points, depth, material, x, y, z, parent = player) {
 const denimDark = new THREE.MeshStandardMaterial({color:0x647781, roughness:0.98});
 const denimThread = new THREE.MeshStandardMaterial({color:0xb5bec0, roughness:1});
 const soleMat = new THREE.MeshStandardMaterial({color:0xd6d4cc, roughness:0.92});
-// Jeans and articulated legs.
-const leftLeg = new THREE.Group(); leftLeg.position.set(-0.17, 1.22, 0); player.add(leftLeg);
-const rightLeg = new THREE.Group(); rightLeg.position.set(0.17, 1.22, 0); player.add(rightLeg);
-for (const [parent, side] of [[leftLeg,-1],[rightLeg,1]]) {
-  parent.scale.set(0.91,1.20,0.95);
-  const x = side * 0.018;
-  profilePart([[0,-0.84],[0.135,-0.84],[0.15,-0.80],[0.139,-0.75],[0.155,-0.69],[0.148,-0.64],[0.16,-0.52],[0.155,-0.40],[0.18,-0.16],[0.19,0.04],[0,0.09]],0.83,pantsMat,x,0,0,parent);
-  ovalPart(0.018,0.21,0.021,denimDark,x+side*0.13,-0.27,-0.015,parent);
-  ovalPart(0.018,0.16,0.021,denimDark,x+side*0.10,-0.64,-0.015,parent);
-  ovalPart(0.158,0.045,0.245,soleMat,x,-0.94,0.105,parent);
-  ovalPart(0.153,0.095,0.235,shoeMat,x,-0.86,0.11,parent);
-  ovalPart(0.118,0.07,0.15,shoeMat,x,-0.81,0.015,parent);
-  for(let i=0;i<3;i++) {
-    const lace=characterPart(new THREE.BoxGeometry(0.14,0.012,0.019),shoeMat,x,-0.755-i*0.015,0.045+i*0.045,parent);
-    lace.rotation.y=(i%2?1:-1)*0.13;
-    for(const stripeSide of [-1,1]){
-      const stripe=characterPart(new THREE.BoxGeometry(0.012,0.065,0.025),greenMat,x+stripeSide*0.14,-0.854,0.045+i*0.045,parent);
-      stripe.rotation.x=-0.30;
-    }
+// Articulated, tapered denim legs with separate knees and ankles.
+const leftLeg = new THREE.Group(), rightLeg = new THREE.Group();
+const knees = [], ankles = [], elbows = [];
+const stitchMat = new THREE.MeshStandardMaterial({color:0x8b9aa2,roughness:1});
+function cord(points, radius, mat, parent=player) {
+  const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+  return characterPart(new THREE.TubeGeometry(path,Math.max(8,points.length*3),radius,5,false),mat,0,0,0,parent);
+}
+for(const [leg,side] of [[leftLeg,-1],[rightLeg,1]]) {
+  leg.position.set(side*0.145,1.24,0); player.add(leg);
+  profilePart([[0,-0.58],[0.119,-0.58],[0.135,-0.49],[0.148,-0.28],[0.164,-0.10],[0.163,0.045],[0,0.07]],0.83,pantsMat,0,0,0,leg);
+  const knee=new THREE.Group(); knee.position.y=-0.54; leg.add(knee); knees.push(knee);
+  profilePart([[0,-0.55],[0.104,-0.55],[0.119,-0.50],[0.112,-0.45],[0.126,-0.35],[0.132,-0.23],[0.122,-0.09],[0.131,0.015],[0,0.06]],0.85,pantsMat,0,0,0,knee);
+  cord([[side*.15,-.03,0],[side*.145,-.25,0],[side*.121,-.50,0]],.0035,stitchMat,leg);
+  cord([[side*.122,0,0],[side*.124,-.22,0],[side*.105,-.5,0]],.0035,stitchMat,knee);
+  const ankle=new THREE.Group(); ankle.position.y=-.54; knee.add(ankle); ankles.push(ankle);
+  // Layered sole, rounded toe, heel counter, tongue, lace and side panel.
+  ovalPart(.108,.035,.199,soleMat,0,-.125,.064,ankle);
+  ovalPart(.106,.066,.192,shoeMat,0,-.082,.067,ankle);
+  ovalPart(.096,.068,.087,shoeMat,0,-.052,-.025,ankle);
+  ovalPart(.068,.025,.09,shoeMat,0,-.018,.043,ankle);
+  for(let k=0;k<4;k++){
+    const z=.018+k*.025;
+    cord([[-.045,-.024-k*.006,z],[0,-.014-k*.006,z+.006],[.045,-.024-k*.006,z]],.0045,soleMat,ankle);
+  }
+  for(const a of [-1,1]){
+    cord([[a*.098,-.069,-.041],[a*.105,-.073,.019],[a*.102,-.081,.091]],.009,greenMat,ankle);
+    cord([[a*.102,-.115,-.055],[a*.107,-.115,.04],[a*.097,-.115,.16]],.003,shoeMat,ankle);
   }
 }
+
 // Waist, belt and fitted white T-shirt.
-characterPart(new THREE.CylinderGeometry(0.265, 0.285, 0.24, 24), pantsMat, 0, 1.02, 0);
-characterPart(new THREE.BoxGeometry(0.52, 0.045, 0.045), darkMat, 0, 1.13, 0.28);
-characterPart(new THREE.BoxGeometry(0.09, 0.07, 0.035), silverMat, 0, 1.13, 0.32);
-profilePart([[0,1.08],[0.265,1.08],[0.28,1.13],[0.265,1.30],[0.285,1.46],[0.33,1.65],[0.365,1.76],[0.34,1.83],[0.23,1.91],[0.125,1.96],[0,1.96]],0.65,shirtMat,0,0,0);
-characterPart(new THREE.CylinderGeometry(0.125, 0.13, 0.19, 24), tattooMat, 0, 2.0, 0);
+profilePart([[0,.91],[.195,.91],[.265,.99],[.27,1.10],[.259,1.16],[0,1.16]],.76,pantsMat,0,0,0);
+profilePart([[.259,1.105],[.271,1.105],[.271,1.149],[.259,1.149]],.77,darkMat,0,0,0);
+characterPart(new THREE.BoxGeometry(.073,.043,.012),silverMat,0,1.127,.211);
+for(const side of [-1,1]){
+  cord([[side*.18,1.103,.145],[side*.15,1.045,.181],[side*.10,1.017,.196]],.0045,stitchMat);
+  characterPart(new THREE.BoxGeometry(.019,.062,.012),pantsMat,side*.17,1.127,.17);
+}
+profilePart([[0,1.10],[0.254,1.10],[0.261,1.13],[0.251,1.18],[0.25,1.30],[0.27,1.45],[0.304,1.59],[0.335,1.72],[0.32,1.81],[0.23,1.89],[0.128,1.94],[0,1.94]],0.67,shirtMat,0,0,0);
+characterPart(new THREE.CylinderGeometry(0.102, 0.119, 0.21, 24), tattooMat, 0, 2.0, 0);
 // Mangas cortas blancas para que la camiseta tenga silueta de playera real.
 // Sleeves are attached to the animated arm pivots below.
 // Costuras discretas del cuello y dobladillo.
@@ -253,41 +267,53 @@ const collar = characterPart(new THREE.TorusGeometry(0.135,0.018,6,20),collarMat
 collar.rotation.x=Math.PI/2;
 
 // Shoulder pivots let the arms swing naturally while walking.
-const leftArm = new THREE.Group(); leftArm.position.set(-0.34, 1.78, 0); player.add(leftArm);
-const rightArm = new THREE.Group(); rightArm.position.set(0.34, 1.78, 0); player.add(rightArm);
+const leftArm = new THREE.Group(); leftArm.position.set(-0.315, 1.75, 0); player.add(leftArm);
+const rightArm = new THREE.Group(); rightArm.position.set(0.315, 1.75, 0); player.add(rightArm);
 for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
-  arm.rotation.z=side*0.09;
-  const sleeve = profilePart([[0,-0.245],[0.122,-0.245],[0.136,-0.205],[0.145,-0.12],[0.14,-0.035],[0.105,0.035],[0,0.065]],0.95,shirtMat,side*0.025,0,0,arm);
-  sleeve.rotation.z=side*0.12;
+  arm.rotation.z=side*0.085;
+  const sleeve = profilePart([[0,-.218],[.099,-.218],[.115,-.19],[.124,-.11],[.118,-.035],[.09,.035],[0,.055]],.95,shirtMat,side*.025,0,0,arm);
+  sleeve.rotation.z=side*.08;
   const armMaterial=side===1?tattooMat:skinMat;
-  profilePart([[0,-0.72],[0.052,-0.72],[0.066,-0.66],[0.086,-0.54],[0.094,-0.45],[0.080,-0.40],[0.105,-0.32],[0.115,-0.22],[0.111,-0.15],[0,-0.12]],0.87,armMaterial,side*0.065,0,0.015,arm);
-  const hx=side*0.065;
-  ovalPart(0.061,0.079,0.043,skinMat,hx,-0.758,0.022,arm);
+  profilePart([[0,-.405],[.064,-.405],[.082,-.34],[.092,-.27],[.095,-.18],[.088,-.12],[0,-.10]],.86,armMaterial,side*.035,0,0,arm);
+  const elbow=new THREE.Group(); elbow.position.set(side*.035,-.375,0); arm.add(elbow); elbows.push(elbow);
+  profilePart([[0,-.33],[.042,-.33],[.05,-.28],[.07,-.18],[.078,-.10],[.065,0],[0,.045]],.86,armMaterial,0,0,0,elbow);
+  ovalPart(.047,.064,.031,skinMat,0,-.369,.007,elbow);
   for(let i=0;i<4;i++){
-    const finger=ovalPart(0.015,0.048-(Math.abs(i-1.5)*0.006),0.019,skinMat,hx+(i-1.5)*0.028,-0.821,0.026,arm);
-    finger.rotation.x=-0.19;
+    const finger=ovalPart(.011,.032-Math.abs(i-1.5)*.004,.013,skinMat,(i-1.5)*.021,-.416,.016,elbow);
+    finger.rotation.x=-.38;
   }
-  const thumb=ovalPart(0.021,0.052,0.025,skinMat,hx-side*0.062,-0.765,0.035,arm);
-  thumb.rotation.z=-side*0.40;
-  // Tattoo ink is painted on the skin texture, not floating geometry.
+  const thumb=ovalPart(.016,.038,.018,skinMat,-side*.043,-.369,.025,elbow);thumb.rotation.z=-side*.4;
 }
 // Bolsillos y costuras de mezclilla.
 const seamMat = new THREE.MeshStandardMaterial({color:0x89999c,roughness:1});
 // Small button and curved waist pockets, close to the denim surface.
-characterPart(new THREE.SphereGeometry(0.016,10,8),silverMat,0,1.085,0.303);
+characterPart(new THREE.SphereGeometry(0.010,10,8),silverMat,0,1.084,0.209);
 
 // Head and facial features.
 const head = new THREE.Group(); head.position.set(0, 2.28, 0); player.add(head);
 // Continuous jaw, cheek and skull silhouette rather than stacked spheres.
-head.scale.set(0.85,0.88,0.88);
-const face = profilePart([[0,-0.284],[0.075,-0.28],[0.128,-0.253],[0.17,-0.205],[0.198,-0.132],[0.218,-0.035],[0.224,0.065],[0.221,0.145],[0.205,0.225],[0.153,0.274],[0.075,0.294],[0,0.30]],0.93,skinMat,0,0,0.018,head);
+head.scale.set(0.81,0.82,0.87);
+const face = profilePart([[0,-.284],[.075,-.28],[.123,-.253],[.165,-.205],[.191,-.142],[.213,-.055],[.221,.055],[.221,.145],[.205,.225],[.153,.274],[.075,.294],[0,.30]],0.93,skinMat,0,0,0.018,head);
+// Sculpt a flatter facial plane with subtle cheek and brow definition.
+const facePositions=face.geometry.attributes.position;
+for(let i=0;i<facePositions.count;i++){
+  const x=facePositions.getX(i),y=facePositions.getY(i),z=facePositions.getZ(i);
+  if(z>0){
+    const front=Math.max(0,1-Math.abs(x)/.23);
+    const jaw=Math.exp(-Math.pow((y+.20)/.065,2));
+    const cheek=Math.exp(-Math.pow((y+.055)/.085,2))*Math.exp(-Math.pow((Math.abs(x)-.13)/.065,2));
+    facePositions.setZ(i,z+.014*front*jaw+.012*cheek);
+  }
+}
+facePositions.needsUpdate=true;face.geometry.computeVertexNormals();
 const innerEarMat = new THREE.MeshStandardMaterial({color:0x8b5038,roughness:0.95});
 const lipMat = new THREE.MeshStandardMaterial({color:0x8b4c3e,roughness:0.88});
 const irisMat = new THREE.MeshStandardMaterial({color:0x503526,roughness:0.6});
 for(const side of [-1,1]) {
-  ovalPart(0.043,0.072,0.034,skinMat,side*0.215,-0.025,0.025,head);
-  ovalPart(0.020,0.042,0.014,innerEarMat,side*0.229,-0.025,0.052,head);
+  ovalPart(0.036,0.064,0.029,skinMat,side*0.215,-0.025,0.025,head);
+  ovalPart(0.018,0.035,0.011,innerEarMat,side*0.229,-0.025,0.052,head);
 }
+const blinkEyes=[];
 const eyeWhite = new THREE.MeshStandardMaterial({color:0xe5d8c7,roughness:0.7});
 ovalPart(0.031,0.033,0.041,skinMat,0,-0.059,0.224,head);
 for (const side of [-1,1]) {
@@ -295,10 +321,12 @@ for (const side of [-1,1]) {
   const socket=ovalPart(0.048,0.023,0.014,innerEarMat,x,0.033,0.208,head);
   socket.rotation.y=side*0.26;
   const white=ovalPart(0.043,0.014,0.012,eyeWhite,x,0.032,0.216,head);
-  white.rotation.y=side*0.26;
-  ovalPart(0.016,0.014,0.008,irisMat,x,0.032,0.227,head);
-  ovalPart(0.008,0.011,0.004,eyeMat,x,0.032,0.234,head);
-  ovalPart(0.0035,0.0035,0.002,eyeWhite,x-0.004,0.037,0.238,head);
+  white.rotation.y=side*.26;
+  const iris=ovalPart(.014,.013,.007,irisMat,x,.032,.227,head);
+  const pupil=ovalPart(.007,.010,.004,eyeMat,x,.032,.234,head);
+  const glint=ovalPart(.003,.003,.002,eyeWhite,x-.004,.037,.238,head);
+  for(const e of [white,iris,pupil,glint])blinkEyes.push([e,e.scale.y]);
+  cord([[x-.039,.034,.215],[x,.046,.226],[x+.039,.034,.215]],.0035,darkMat,head);
   ovalPart(0.020,0.013,0.027,skinMat,side*0.027,-0.069,0.224,head);
 }
 ovalPart(0.048,0.010,0.013,lipMat,0,-0.137,0.202,head);
@@ -322,15 +350,21 @@ for (const x of [-0.23,0.23]) {
 // Short dark hair visible below the backward cap.
 const hair = characterPart(new THREE.SphereGeometry(1,20,12,0,Math.PI*2,0,Math.PI/2),darkMat,0,0.09,-0.025,head);
 hair.scale.set(0.239,0.22,0.228);
-characterPart(new THREE.BoxGeometry(0.32,0.09,0.16), darkMat, 0, -0.12, -0.17, head);
+ovalPart(.187,.116,.059,darkMat,0,-.035,-.177,head);
+for(const side of [-1,1])ovalPart(.016,.066,.038,darkMat,side*.207,.045,-.01,head);
 // Gorra hacia atrás, con correa y visera posterior.
 const capBand=characterPart(new THREE.CylinderGeometry(0.244,0.254,0.105,24),capMat,0,0.198,-0.015,head);
 capBand.scale.z=0.96;
 const crown=characterPart(new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,Math.PI/2),capMat,0,0.23,-0.015,head);
 crown.scale.set(0.245,0.14,0.24);
-const brim=ovalPart(0.20,0.022,0.19,capMat,0,0.169,-0.265,head);
+const brim=ovalPart(.195,.018,.177,capMat,0,.169,-.265,head);
 brim.rotation.x=-0.08;
-characterPart(new THREE.BoxGeometry(0.15,0.035,0.026),darkMat,0,0.18,0.239,head);
+ovalPart(.075,.019,.012,darkMat,0,.18,.227,head);
+for(let i=0;i<5;i++)ovalPart(.004,.004,.003,capMat,-.043+i*.021,.18,.240,head);
+for(let i=0;i<6;i++){
+  const a=i*Math.PI/3;
+  cord([[.233*Math.cos(a),.232,-.015+.227*Math.sin(a)],[.165*Math.cos(a),.326,-.015+.16*Math.sin(a)],[0,.369,-.015]],.0028,capMat,head);
+}
 const capLogo=characterTexture(128,(g,n)=>{
   g.clearRect(0,0,n,n);g.fillStyle="#e4e1d6";g.font="bold 78px Georgia";
   g.textAlign="center";g.textBaseline="middle";g.fillText("C",n/2,n/2+5);
@@ -341,18 +375,16 @@ logo.rotation.y=Math.PI;
 characterPart(new THREE.SphereGeometry(0.013,12,8), capMat, 0, 0.365, -0.015, head);
 // Plain shirt, no floating emblem.
 
-// Chain and cross pendant.
-const chain = characterPart(new THREE.TorusGeometry(0.175,0.013,8,32,Math.PI), silverMat, 0, 1.91, 0.20);
-chain.rotation.z = Math.PI;
-chain.scale.y = 0.70;
-characterPart(new THREE.BoxGeometry(0.025,0.085,0.018), silverMat, 0, 1.755, 0.259);
-characterPart(new THREE.BoxGeometry(0.060,0.020,0.018), silverMat, 0, 1.771, 0.259);
+// Fine chain that follows the chest and collar instead of floating.
+cord([[-.115,1.929,.074],[-.151,1.875,.142],[-.108,1.810,.200],[0,1.775,.221],[.108,1.810,.200],[.151,1.875,.142],[.115,1.929,.074]],.006,silverMat);
+characterPart(new THREE.BoxGeometry(.017,.057,.009),silverMat,0,1.744,.226);
+characterPart(new THREE.BoxGeometry(.041,.013,.009),silverMat,0,1.756,.226);
+
 // Neck and right-arm tattoo textures are integrated into the mesh.
 // Back-facing details remain visible in normal third-person gameplay.
-for(const side of [-1,1]) {
-  const pocket=profilePart([[0,-0.085],[0.065,-0.065],[0.08,0.03],[0.08,0.08],[0,0.08]],0.15,denimDark,side*0.15,0.99,-0.174);
-  const stitch=characterPart(new THREE.BoxGeometry(0.12,0.009,0.014),denimThread,side*0.15,1.045,-0.188);
-  stitch.rotation.z=side*0.12;
+for(const side of [-1,1]){
+  const x=side*.13;
+  cord([[x-.067,1.062,-.184],[x-.065,.986,-.187],[x,.964,-.19],[x+.065,.986,-.187],[x+.067,1.062,-.184],[x-.067,1.062,-.184]],.004,denimThread);
 }
 const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.83,-0.219);
 // Raise the upper body to match the longer legs without touching movement controls.
@@ -368,7 +400,7 @@ const lookButton = document.querySelector("#look");
 const status = document.querySelector("#status");
 let moveX = 0, moveY = 0, pointerId = null;
 let cameraYaw = 0;
-let cameraPitch = 0;
+let cameraPitch = 0.18;
 const joyRadius = 34;
 
 function updateJoystick(event) {
@@ -383,6 +415,7 @@ function updateJoystick(event) {
   moveY = y / joyRadius;
 }
 joystick.addEventListener("pointerdown", event => {
+  if(pointerId!==null)return;
   pointerId = event.pointerId;
   joystick.setPointerCapture(pointerId);
   updateJoystick(event);
@@ -395,14 +428,15 @@ function stopJoystick(event) {
 }
 joystick.addEventListener("pointerup", stopJoystick);
 joystick.addEventListener("pointercancel", stopJoystick);
-lookButton.addEventListener("click", () => { cameraYaw = 0; });
+joystick.addEventListener("lostpointercapture", stopJoystick);
+lookButton.addEventListener("click", () => { cameraYaw = player.rotation.y + Math.PI; cameraPitch=.18; });
 
 // Drag on the open screen to rotate the third-person camera.
 let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
-  if (event.target.closest("#joystick, #look")) return;
+  if (lookPointerId!==null || event.target.closest("#joystick, #look")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
   lastLookY = event.clientY;
@@ -412,9 +446,9 @@ root.addEventListener("pointermove", event => {
   if (event.pointerId !== lookPointerId) return;
   const deltaX = event.clientX - lastLookX;
   const deltaY = event.clientY - lastLookY;
-  cameraYaw -= deltaX * 0.006;
+  cameraYaw = Math.atan2(Math.sin(cameraYaw-deltaX*.006),Math.cos(cameraYaw-deltaX*.006));
   // Arrastrar el dedo hacia arriba baja la cámara detrás del personaje y permite mirar al cielo.
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.008, -1.0, 1.2);
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.008, -1.35, 1.2);
   lastLookX = event.clientX;
   lastLookY = event.clientY;
 });
@@ -424,59 +458,66 @@ function stopLooking(event) {
 }
 root.addEventListener("pointerup", stopLooking);
 root.addEventListener("pointercancel", stopLooking);
+root.addEventListener("lostpointercapture", stopLooking);
+addEventListener("blur",()=>{pointerId=null;lookPointerId=null;moveX=moveY=0;stick.style.transform="translate(0,0)";});
 
 const clock = new THREE.Clock();
-const desiredCamera = new THREE.Vector3();
+const desiredCamera = new THREE.Vector3(), target = new THREE.Vector3(), aim = new THREE.Vector3();
+const direction=new THREE.Vector3(), velocity=new THREE.Vector3();
+let speed=0, gait=0, nextBlink=3.2, blinkStart=-10;
+camera.position.set(0,3.1,11.1);
 function animate() {
   requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.04);
-  idleTime += delta;
-  // Dead zone prevents tiny touch movements from drifting the character.
-  const inputX = Math.abs(moveX) < 0.08 ? 0 : moveX;
-  const inputY = Math.abs(moveY) < 0.08 ? 0 : moveY;
-  const inputLength = Math.hypot(inputX, inputY);
-
-  if (inputLength > 0) {
-    walkTime += delta * 9;
-    const stride = Math.sin(walkTime) * 0.48;
-    leftLeg.rotation.x = stride;
-    rightLeg.rotation.x = -stride;
-    leftArm.rotation.x = -stride * 0.72;
-    rightArm.rotation.x = stride * 0.72;
-    // Movement is relative to the camera: pushing up always moves toward the view.
-    const cameraForward = new THREE.Vector3(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
-    const cameraRight = new THREE.Vector3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
-    const direction = cameraRight.multiplyScalar(inputX)
-      .add(cameraForward.multiplyScalar(-inputY))
-      .normalize();
-
-    // Keep joystick pressure as walking speed instead of making every touch full speed.
-    const strength = Math.min(inputLength, 1);
-    player.position.addScaledVector(direction, 5 * strength * delta);
-    player.rotation.y = Math.atan2(direction.x, direction.z);
-    player.position.y = 0.12 + Math.abs(Math.sin(walkTime))*0.035;
-    head.rotation.z = Math.sin(walkTime)*0.018;
-    status.textContent = "Caminando por CDMX";
-  } else {
-    leftLeg.rotation.x *= 0.78;
-    rightLeg.rotation.x *= 0.78;
-    leftArm.rotation.x *= 0.78;
-    rightArm.rotation.x *= 0.78;
-    player.position.y = 0.12 + Math.sin(idleTime*2.1)*0.008;
-    head.rotation.z *= 0.9;
-    status.textContent = "Explorando la ciudad";
+  const delta=Math.min(clock.getDelta(),.04);
+  idleTime+=delta;
+  const len=Math.hypot(moveX,moveY);
+  const strength=THREE.MathUtils.clamp((len-.10)/.90,0,1);
+  const run=THREE.MathUtils.smoothstep(strength,.70,1);
+  const goal=strength*(2.7+run*2.0);
+  const ease=1-Math.exp(-12*delta);
+  speed=THREE.MathUtils.lerp(speed,goal,ease);
+  if(strength>0){
+    direction.set(Math.cos(cameraYaw)*moveX+Math.sin(cameraYaw)*moveY,0,-Math.sin(cameraYaw)*moveX+Math.cos(cameraYaw)*moveY).normalize();
+    const wanted=Math.atan2(direction.x,direction.z);
+    const turn=Math.atan2(Math.sin(wanted-player.rotation.y),Math.cos(wanted-player.rotation.y));
+    player.rotation.y+=turn*(1-Math.exp(-14*delta));
+    velocity.lerp(direction.multiplyScalar(goal),ease);
+  }else velocity.multiplyScalar(Math.exp(-14*delta));
+  player.position.addScaledVector(velocity,delta);
+  player.position.x=THREE.MathUtils.clamp(player.position.x,-92,92);
+  player.position.z=THREE.MathUtils.clamp(player.position.z,-92,92);
+  gait=THREE.MathUtils.lerp(gait,Math.min(speed/1.5,1),ease);
+  walkTime+=delta*(5.8+3.3*run)*gait;
+  for(let i=0;i<2;i++){
+    const phase=walkTime+i*Math.PI;
+    const swing=Math.sin(phase);
+    const hip=-swing*(.32+.30*run)*gait;
+    const knee=Math.max(0,Math.cos(phase))*(.60+.55*run)*gait;
+    const leg=i===0?leftLeg:rightLeg, arm=i===0?leftArm:rightArm;
+    leg.rotation.x=THREE.MathUtils.lerp(leg.rotation.x,hip,ease);
+    knees[i].rotation.x=THREE.MathUtils.lerp(knees[i].rotation.x,knee,ease);
+    ankles[i].rotation.x=THREE.MathUtils.lerp(ankles[i].rotation.x,-.6*(hip+knee),ease);
+    arm.rotation.x=THREE.MathUtils.lerp(arm.rotation.x,-hip*.8,ease);
+    elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  // Órbita de tercera persona: pitch negativo permite elevar la mirada hacia el cielo.
-  const target = new THREE.Vector3(player.position.x, player.position.y + 1.35, player.position.z);
-  const horizontalDistance = 6.2 * Math.cos(cameraPitch);
-  desiredCamera.set(
-    target.x + Math.sin(cameraYaw) * horizontalDistance,
-    target.y + 6.2 * Math.sin(cameraPitch),
-    target.z + Math.cos(cameraYaw) * horizontalDistance
-  );
-  camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
-  camera.lookAt(target);
-  renderer.render(scene, camera);
+  player.position.y=.12+(1-Math.cos(walkTime*2))*.018*gait;
+  head.rotation.z=Math.sin(walkTime)*.016*gait;
+  head.rotation.x=-.045*run*gait+Math.sin(idleTime*1.6)*.009*(1-gait);
+  if(idleTime>=nextBlink){blinkStart=idleTime;nextBlink=idleTime+3.2+Math.random()*2.6;}
+  const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
+  for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
+  const mode=strength===0?"Explorando la ciudad":run>.45?"Corriendo por CDMX":"Caminando por CDMX";
+  if(status.textContent!==mode)status.textContent=mode;
+  // Above-ground orbit plus independent upward aim, including a view of the sky.
+  target.set(player.position.x,player.position.y+1.45,player.position.z);
+  const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
+  const distance=5.4;
+  desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
+  camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));
+  aim.copy(target);
+  aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
+  camera.lookAt(aim);
+  renderer.render(scene,camera);
 }
 animate();
 loading.remove();
