@@ -623,11 +623,14 @@ scene.add(player);
 
 // V6: imported rigged mesh. Keep the procedural character as a safe fallback.
 let heroMixer=null, heroActions={}, heroCurrent=null, heroModel=null;
+let heroState="Cargando modelo V6…";
 const oldCharacterParts=player.children.slice();
-const heroAssetURL="https://grab3d.com/dl/man-in-t-shirt-rigged/man-in-t-shirt-rigged.glb";
+// Hide skin underneath the old outfit to prevent visible intersections.
+for(const mesh of bodyMeshes)if(mesh.name==="body.torso"||mesh.name.startsWith("body.leg."))mesh.visible=false;
+const heroAssetURL="https://raw.githubusercontent.com/angel03207/cdmx-life-rpg/main/assets/hero-base.glb";
 async function loadHeroModel(){
   try {
-    const {GLTFLoader}=await import("https://esm.sh/three@0.160.0/examples/jsm/loaders/GLTFLoader.js");
+    const {GLTFLoader}=await import("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js");
     const loader=new GLTFLoader();
     let gltf;
     try{gltf=await loader.loadAsync(new URL("../assets/hero-base.glb",import.meta.url).href);}
@@ -668,9 +671,9 @@ async function loadHeroModel(){
     heroActions.idle.play();heroCurrent=heroActions.idle;
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
-    heroModel=holder;heroMixer=mixer;
+    heroModel=holder;heroMixer=mixer;heroState="Modelo 3D V6 activo";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
-  }catch(error){console.warn("CDMX V6: keeping safe fallback",error);}
+  }catch(error){heroState="Error V6: "+String(error.message||error).slice(0,100);console.warn("CDMX V6: keeping safe fallback",error);}
 }
 function updateHeroAnimation(delta,strength,run){
   if(!heroMixer)return;
@@ -811,7 +814,8 @@ function animate() {
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
   const mode=strength===0?"Explorando la ciudad":run>.45?"Corriendo por CDMX":"Caminando por CDMX";
-  if(status.textContent!==mode)status.textContent=mode;
+  const hudText=mode+" · "+heroState;
+  if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45,player.position.z);
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
