@@ -329,7 +329,7 @@ const shirt=[
 ];
 humanSurface("outfit.shirt",shirt,shirtMat,fixed,outfitMeshes,32);
 humanSurface("outfit.jeans.waist",[
-  [1.14,.125,.116],[1.18,.226,.157],[1.24,.269,.181],[1.31,.274,.184],
+  [1.19,.19,.118],[1.22,.237,.151],[1.26,.269,.172],[1.31,.274,.184],
   [1.38,.266,.178],[1.415,.257,.169]
 ],pantsMat,fixed,outfitMeshes,32);
 humanSurface("outfit.belt",[[1.377,.268,.181],[1.414,.265,.175]],darkMat,fixed,outfitMeshes,32);
@@ -348,11 +348,11 @@ for(const [leg,side] of [[leftLeg,-1],[rightLeg,1]]){
   const weight=y=>y<.36?[kneeIndex,ankleIndex,blendAt(y,.24,.10)]:[hipIndex,kneeIndex,blendAt(y,.70,.19)];
   const rings=[
     [.17,.087,.083,side*.145],[.22,.093,.09,side*.145],
-    [.32,.104,.104,side*.145],[.43,.124,.122,side*.145,-.009],
-    [.53,.127,.12,side*.145,-.013],[.63,.115,.105,side*.145],
+    [.32,.104,.104,side*.145],[.43,.112,.111,side*.145,-.009],
+    [.53,.115,.11,side*.145,-.013],[.63,.115,.105,side*.145],
     [.70,.116,.109,side*.145,.007],[.78,.126,.124,side*.145],
-    [.91,.151,.146,side*.145],[1.04,.163,.154,side*.145],
-    [1.16,.161,.154,side*.145],[1.28,.135,.139,side*.145],
+    [.91,.137,.132,side*.145],[1.04,.140,.140,side*.145],
+    [1.16,.143,.143,side*.145],[1.28,.132,.134,side*.145],
     [1.32,.095,.101,side*.145]
   ];
   humanSurface("body.leg."+suffix,scaledRings(rings,.87),skinMat,weight,bodyMeshes);
@@ -380,17 +380,17 @@ for(const [arm,side] of [[leftArm,-1],[rightArm,1]]){
   const weight=y=>y<1.36?[ei,wi,blendAt(y,1.26,.085)]:[ai,ei,blendAt(y,1.56,.145)];
   const rings=[
     [1.225,.045,.043,side*.398],[1.28,.048,.047,side*.398],
-    [1.35,.061,.058,side*.395],[1.43,.077,.071,side*.392],
-    [1.50,.077,.074,side*.388],[1.56,.074,.070,side*.383],
-    [1.63,.079,.076,side*.368],[1.71,.093,.089,side*.35,.005],
-    [1.79,.096,.09,side*.335,.008],[1.87,.105,.102,side*.328],
+    [1.35,.061,.058,side*.395],[1.43,.067,.065,side*.392],
+    [1.50,.069,.066,side*.388],[1.56,.067,.065,side*.383],
+    [1.63,.071,.069,side*.368],[1.71,.082,.080,side*.35,.005],
+    [1.79,.087,.084,side*.335,.008],[1.87,.096,.093,side*.328],
     [1.95,.105,.10,side*.318],[2.015,.075,.075,side*.306],[2.04,.025,.033,side*.303]
   ];
   const armMat=side===1?tattooMat:skinMat;
   humanSurface("body.arm."+suffix,rings,armMat,weight,bodyMeshes);
   humanSurface("outfit.sleeve."+suffix,[
-    [1.735,.100,.099,side*.35],[1.76,.108,.105,side*.345],
-    [1.84,.12,.115,side*.33],[1.93,.12,.113,side*.318],
+    [1.735,.091,.091,side*.35],[1.76,.099,.098,side*.345],
+    [1.84,.109,.107,side*.33],[1.93,.114,.109,side*.318],
     [2.015,.087,.083,side*.306],[2.05,.038,.043,side*.294]
   ],shirtMat,weight,outfitMeshes);
   // Palm and fingers are attached to the wrist, not floating beside the arm.
@@ -503,23 +503,23 @@ for(const side of [-1,1]){
   cord([[x-.067,1.344,-.166],[x-.065,1.278,-.17],[x,1.257,-.177],[x+.065,1.278,-.17],[x+.067,1.344,-.166],[x-.067,1.344,-.166]],.0035,denimThread);
 }
 const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.98,-0.176);
-// ANATOMY V4 — proportions of a stylized, slim athletic adult.
+// ANATOMY V5 — lean adult proportions, fitted clothing and narrower limbs.
 // Height excludes the cap and is expressed in the existing city world units.
 // In physical terms the selected reference height is 1.78 m.
 const ANATOMY = Object.freeze({
   referenceHeightMeters: 1.78,
   height: 2.60,
-  heads: 7.5,
-  headWidthRatio: .100,
-  shoulderWidthRatio: .25,
-  hipWidthRatio: .175,
+  heads: 7.75,
+  headWidthRatio: .087,
+  shoulderWidthRatio: .218,
+  hipWidthRatio: .153,
   shoulderY: .815,
-  elbowY: .64,
-  wristY: .46,
+  elbowY: .63,
+  wristY: .475,
   fingertipY: .40,
   hipY: .53,
   crotchY: .48,
-  kneeY: .28,
+  kneeY: .275,
   ankleY: .065
 });
 const H=ANATOMY.height;
@@ -555,7 +555,7 @@ const shoulderScale=H*ANATOMY.shoulderWidthRatio/.85;
 const hipScale=H*ANATOMY.hipWidthRatio/.548;
 function anatomicalPoint(v,arm){
   const width=THREE.MathUtils.lerp(hipScale,shoulderScale,arm?1:THREE.MathUtils.smoothstep(v.y,1.30,1.88));
-  return new THREE.Vector3(v.x*width,landmarkY(v.y,arm?armLandmarks:bodyLandmarks),v.z*.85);
+  return new THREE.Vector3(v.x*width,landmarkY(v.y,arm?armLandmarks:bodyLandmarks),v.z*.77);
 }
 // Remap all rest-pose geometry and joints in the same coordinate space.
 // This keeps the existing outfit, tattoos, accessories and animations aligned.
@@ -574,7 +574,7 @@ for(const {bone,arm,point} of boneRest){
   bone.updateWorldMatrix(false,true);
 }
 // Change the facial group as one unit so eyes, ears, cap and jewelry stay aligned.
-head.scale.set(H*ANATOMY.headWidthRatio/.442,(H/ANATOMY.heads)/.584,.68);
+head.scale.set(H*ANATOMY.headWidthRatio/.442,(H/ANATOMY.heads)/.584,.65);
 head.position.y=chinY+.284*head.scale.y;
 player.updateMatrixWorld(true);
 const point=new THREE.Vector3();
