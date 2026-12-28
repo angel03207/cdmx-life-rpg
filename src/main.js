@@ -825,8 +825,9 @@ function refineHeroSilhouette(model){
       // Round palms and shoe edges only where the rig identifies those regions.
       if(si&&sw&&mesh.skeleton){
         for(let j=0;j<4;j++){
-          const name=mesh.skeleton.bones[si.getComponent(i,j)]?.name||"";
-          if(/hand|wrist|finger|foot|toe/i.test(name))mask=Math.max(mask,sw.getComponent(i,j)*.38);
+          const component=["getX","getY","getZ","getW"][j];
+          const name=mesh.skeleton.bones[si[component](i)]?.name||"";
+          if(/hand|wrist|finger|foot|toe/i.test(name))mask=Math.max(mask,sw[component](i)*.38);
         }
       }
       groups[id].mask+=mask;groups[id].count++;
@@ -895,7 +896,8 @@ function applyHeroSurfaceDetail(model){
           float cdmxWeave=sin((cdmxD.x+cdmxD.z)*2010.0)*sin(cdmxY*2010.0)*cdmxFreq;
           float cdmxFold=sin(cdmxY*77.0+sin(cdmxD.x*34.0)*1.8+cdmxD.z*12.0);
           float cdmxShoe=(1.0-smoothstep(.07,.115,cdmxY))*(1.0-cdmxSkin);
-          float cdmxSole=exp(-pow((cdmxY-.022)/.0035,2.0))*cdmxShoe;
+          float cdmxSoleD=(cdmxY-.022)/.0035;
+          float cdmxSole=exp(-cdmxSoleD*cdmxSoleD)*cdmxShoe;
           diffuseColor.rgb*=1.0+cdmxCloth*(.018*cdmxWeave+.018*cdmxFold)-.045*cdmxSole;
         `);
       };
@@ -1178,7 +1180,7 @@ function prepareHeroProportions(model,holder){
   const factor=THREE.MathUtils.clamp(.155/headFraction,.79,1);
   const restScale=bone.scale.clone();
   // Mild narrowing of the whole silhouette retains limb relationships.
-  holder.scale.set(detailedHero()?.94:.96,1,detailedHero()?.97:.98);
+  holder.scale.set(detailedHero() ? .94 : .96,1,detailedHero() ? .97 : .98);
   return {bone,restScale,factor};
 }
 function applyHeroProportions(profile){
