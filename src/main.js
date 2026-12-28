@@ -17,10 +17,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc2d3);
 scene.fog = new THREE.Fog(0x9bc2d3, 38, 115);
 
-const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 250);
+const camera = new THREE.PerspectiveCamera(58, root.clientWidth / Math.max(1,root.clientHeight), 0.1, 250);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(root.clientWidth, root.clientHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -401,12 +401,13 @@ const status = document.querySelector("#status");
 let moveX = 0, moveY = 0, pointerId = null;
 let cameraYaw = 0;
 let cameraPitch = 0.18;
-const joyRadius = 34;
+
 
 function updateJoystick(event) {
   const rect = joystick.getBoundingClientRect();
   const dx = event.clientX - (rect.left + rect.width / 2);
   const dy = event.clientY - (rect.top + rect.height / 2);
+  const joyRadius=Math.max(12,(rect.width-stick.getBoundingClientRect().width)/2-3);
   const length = Math.hypot(dx, dy);
   const scale = length > joyRadius ? joyRadius / length : 1;
   const x = dx * scale, y = dy * scale;
@@ -511,7 +512,7 @@ function animate() {
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45,player.position.z);
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
-  const distance=5.4;
+  const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
   camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));
   aim.copy(target);
@@ -523,8 +524,8 @@ animate();
 loading.remove();
 
 addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight;
+  camera.aspect = root.clientWidth / Math.max(1,root.clientHeight);
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(root.clientWidth, root.clientHeight);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 });
