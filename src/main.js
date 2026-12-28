@@ -209,7 +209,8 @@ characterPart(new THREE.BoxGeometry(0.12,0.022,0.025), darkMat, 0, -0.13, 0.27, 
 // Cejas, nariz y boca para definir mejor la expresión.
 characterPart(new THREE.BoxGeometry(0.095,0.025,0.035),darkMat,-0.105,0.105,0.265,head);
 characterPart(new THREE.BoxGeometry(0.095,0.025,0.035),darkMat,0.105,0.105,0.265,head);
-characterPart(new THREE.ConeGeometry(0.045,0.11,8),skinMat,0,-0.035,0.29,head);
+const nose = characterPart(new THREE.ConeGeometry(0.045,0.11,8),skinMat,0,-0.035,0.29,head);
+nose.rotation.x = Math.PI / 2;
 characterPart(new THREE.BoxGeometry(0.085,0.018,0.025),darkMat,0,-0.16,0.276,head);
 
 // Short dark hair visible below the backward cap.
