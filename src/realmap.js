@@ -356,18 +356,35 @@ function addUrbanDetails(group,buildings,roads,spawn){
   // Each possible span is checked against actual building footprints.
   const links=[],edges=[],joined=new Set(),parent=networkPoles.map((_,i)=>i);
   function root(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  const specs=[[-.55,0,.026],[0,0,.026],[.55,0,.026],[-.34,1.05,.035],[.34,1.05,.035],[0,1.55,.045]];
+  function wirePath(a,b,off,drop){
+    const flip=a.nx*b.nx+a.nz*b.nz<0?-1:1;
+    const d=Math.hypot(b.x-a.x,b.z-a.z);
+    const p=[a.x+a.nx*off*U,a.y-drop*U,a.z+a.nz*off*U];
+    const q=[b.x+b.nx*off*flip*U,b.y-drop*U,b.z+b.nz*off*flip*U];
+    const sag=Math.min(.80,.12+d/U*.015)*(drop>0?1.10:1)*U;
+    return Array.from({length:5},(_,k)=>{
+      const t=k/4;return [p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t-4*sag*t*(1-t),p[2]+(q[2]-p[2])*t];
+    });
+  }
   function freeSpan(a,b){
-    const len=Math.hypot(b.x-a.x,b.z-a.z);
-    const steps=Math.ceil(len/(.65*U));
-    for(let i=0;i<=steps;i++){
-      const t=i/steps,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
-      if(collide(x,z,buildings,.65*U))return false;
+    // Check the actual sagged individual cable paths, including roof height.
+    // A line may safely pass above a low roof, never through a wall or roof.
+    for(const [off,drop] of specs){
+      const points=wirePath(a,b,off,drop);
+      for(let k=1;k<points.length;k++){
+        const p=points[k-1],q=points[k],steps=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[2]-p[2])/(.35*U)));
+        for(let i=0;i<=steps;i++){
+          const t=i/steps,x=p[0]+(q[0]-p[0])*t,y=p[1]+(q[1]-p[1])*t,z=p[2]+(q[2]-p[2])*t;
+          if(y<floor+3.9*U||buildings.some(b=>y<b.top+1.4*U&&x>b.minX-.15*U&&x<b.maxX+.15*U&&z>b.minZ-.15*U&&z<b.maxZ+.15*U&&polygonBlocks(x,z,b.poly,.15*U)))return false;
+        }
+      }
     }
     return true;
   }
   for(let i=0;i<networkPoles.length;i++)for(let j=i+1;j<networkPoles.length;j++){
     const a=networkPoles[i],b=networkPoles[j],d=Math.hypot(b.x-a.x,b.z-a.z);
-    if(d>48*U||d<2*U)continue;
+    if(d>60*U||d<2*U)continue;
     const alignment=Math.abs(((b.x-a.x)*a.tx+(b.z-a.z)*a.tz)/d);
     const same=a.road===b.road&&a.side===b.side;
     const nearbyStreet=a.road.name&&a.road.name===b.road.name;
@@ -382,24 +399,17 @@ function addUrbanDetails(group,buildings,roads,spawn){
     parent[root(e.i)]=root(e.j);return true;
   }
   // Build a spanning forest first, then add short street/corner links.
+  for(const e of edges)if(e.d<=40*U&&root(e.i)!==root(e.j))connect(e);
   for(const e of edges)if(root(e.i)!==root(e.j))connect(e);
   for(const e of edges){
     const a=networkPoles[e.i],b=networkPoles[e.j];
     if(e.d<22*U&&(a.degree<2||b.degree<2)&&a.degree<3&&b.degree<3)connect(e);
   }
-  for(const {i,j,d} of links){
+  for(const {i,j} of links){
     const a=networkPoles[i],b=networkPoles[j];
-    const flip=a.nx*b.nx+a.nz*b.nz<0?-1:1;
-    const specs=[[-.55,0,.026],[0,0,.026],[.55,0,.026],[-.34,1.05,.035],[.34,1.05,.035],[0,1.55,.045]];
     for(const [off,drop,r] of specs){
-      const p=[a.x+a.nx*off*U,a.y-drop*U,a.z+a.nz*off*U];
-      const q=[b.x+b.nx*off*flip*U,b.y-drop*U,b.z+b.nz*off*flip*U];
-      const sag=Math.min(.80,.12+d/U*.015)*(drop>0?1.10:1)*U;
-      let last=p;
-      for(let k=1;k<=4;k++){
-        const t=k/4,point=[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t-4*sag*t*(1-t),p[2]+(q[2]-p[2])*t];
-        wire(last,point,drop>0?0x292c30:0x35383a,r);last=point;
-      }
+      const points=wirePath(a,b,off,drop);
+      for(let k=1;k<points.length;k++)wire(points[k-1],points[k],drop>0?0x292c30:0x35383a,r);
     }
   }
   group.userData.powerGrid={poles:networkPoles.length,spans:links.length,cables:links.length*6,isolated:networkPoles.filter(p=>p.degree===0).length,components:new Set(networkPoles.map((_,i)=>root(i))).size};
