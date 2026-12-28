@@ -30,3 +30,15 @@ canvas { touch-action: none; display: block; width: 100%; height: 100%; }
 #game:has(#ruta) #hint{display:none}
 @media (orientation:portrait){#ruta{top:max(155px,calc(env(safe-area-inset-top) + 140px));width:max-content;max-width:94%}}
 #hud{background:linear-gradient(90deg,#091724bb,transparent);padding:3px 12px 3px 6px}
+#atlas{max-width:560px;font-size:13px}
+.mxTitle{font-weight:800;letter-spacing:1.6px;color:#ffd166;font-size:12px}
+.mxRow:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.mxRow select,.mxRow button{padding:10px 9px;border-radius:8px;background:#213a48;color:white;border:1px solid #537080;touch-action:manipulation}
+.mxRow select{flex:1;min-width:104px;font-size:16px}
+.mxRow button{background:#ffcf60;color:#19232a;font-weight:700;border:0}
+.mxRow.steps button{color:white;background:#24564f}
+.mxRow :disabled{opacity:.6}
+#atlas small{display:block;line-height:1.45;color:#c2d1dc}
+#atlas [role=status]{color:#ffda7e}
+#ruta{max-width:44%;overflow-wrap:anywhere}
+@media(orientation:portrait){#ruta{max-width:85%}}

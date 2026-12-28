@@ -1,3 +1,4 @@
+import {places,region,addAtlas} from "./mexico.js?v=14";
 import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
@@ -9,7 +10,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=13"),
+      import("./realmap.js?v=14"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1454,30 +1455,45 @@ function resetWorldPosition(x,z,y){
   stopMapMovement();jump.height=0;jump.velocity=0;jump.airborne=false;jump.landing=0;jump.buffer=0;
   floorY=y;player.position.set(x,y,z);camera.position.set(x+Math.sin(cameraYaw)*3.85,y+2.1,z+Math.cos(cameraYaw)*3.85);
 }
-osmButton.addEventListener("click",async()=>{
+const atlas=addAtlas(choices,mapCanvas,()=>realWorld,loadZone,()=>showMap(false),drawDistrictMap);
+atlas.refresh();
+osmButton.addEventListener("click",()=>{
   if(realWorld){
-    realWorld.removeRoute?.();realWorld.dispose();realWorld=null;
+    realWorld.removeRoute?.();realWorld.dispose();realWorld=null;atlas.refresh();atlas.busy(false);
     for(const tile of world.loaded.values())tile.group.visible=true;
     const p=returningPosition||{x:0,z:0};world.update(p.x,p.z);resetWorldPosition(p.x,p.z,world.floor(p.x,p.z));
     osmButton.textContent="Cargar Tepito real (OSM)";osmStatus.textContent="Barrio de prueba restaurado.";
     destinationButtons.forEach(b=>b.hidden=false);sub.hidden=false;masterToggle.hidden=false;future.hidden=false;attribution.style.display="none";drawDistrictMap();return;
   }
-  osmButton.disabled=true;osmStatus.textContent="Descargando calles y huellas de edificios…";
+  loadZone(places[0]);
+});
+let traveling=false;
+async function loadZone(place){
+  if(traveling)return;
+  traveling=true;
+  const home=place===places[0];
+  const report=m=>atlas.busy(true,m);
+  osmButton.disabled=true;
+  report("Preparando "+place[0]+"…");
   try{
-    osmStatus.textContent="Cargando módulo de Tepito…";
     const map=await loadRealMapModule();
-    const data=await map.getGeodata(message=>{osmStatus.textContent=message;});
-    osmStatus.textContent="Construyendo Tepito en 3D…";
+    const route=await import("./ruta.js?v=14");
+    const data=home?await map.getGeodata(report):await region(place,report);
+    report("Construyendo "+place[0]+"…");
     await new Promise(resolve=>setTimeout(resolve,50));
-    const next=map.buildRealTepito(scene,data);
-    returningPosition={x:player.position.x,z:player.position.z};
-    realWorld=next;for(const tile of world.loaded.values())tile.group.visible=false;
+    const next=map.buildRealTepito(scene,data,home?null:place);
+    try{route.startRoute(next,root);}catch(error){next.dispose();throw error;}
+    if(realWorld){realWorld.removeRoute?.();realWorld.dispose();}
+    else returningPosition={x:player.position.x,z:player.position.z};
+    realWorld=next;atlas.refresh();atlas.busy(false);
+    for(const tile of world.loaded.values())tile.group.visible=false;
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
     attribution.style.display="block";osmButton.textContent="Volver al barrio de prueba";
     osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos · "+(next.group.userData.powerGrid?.poles||0)+" postes · "+(next.group.userData.powerGrid?.cables||0)+" cables. Alturas estimadas.";
     cameraYaw=-.14;player.rotation.y=Math.PI-.14;cameraPitch=.12;
-    import("./ruta.js?v=13").then(m=>{if(realWorld===next)m.startRoute(next,root);}).catch(console.error);
-    resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();
+
+    resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();showMap(false);
+    attribution.textContent=data.source==="OpenFreeMap"?"OpenFreeMap © OpenMapTiles · © OpenStreetMap":"© OpenStreetMap contributors · ODbL";
     const baseStatus=osmStatus.textContent;
     osmStatus.textContent=baseStatus+" · Cargando modelos de carros…";
     import("./cars.js?v=2").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
@@ -1487,14 +1503,16 @@ osmButton.addEventListener("click",async()=>{
       if(realWorld===next)osmStatus.textContent=baseStatus+" · Vehículos no disponibles: "+String(error.message||error);
       console.warn("Car models",error);
     });
-  }catch(e){osmStatus.textContent="No se pudo cargar el mapa real. El barrio anterior sigue disponible. "+String(e.message||e);console.warn("OSM",e);}
-  finally{osmButton.disabled=false;}
-});
+  }catch(e){
+    atlas.busy(false,"No se pudo abrir "+place[0]+". "+String(e.message||e)+" · Sigues en la zona anterior.");
+    if(!realWorld)showMap(true);
+  }finally{osmButton.disabled=false;traveling=false;}
+}
 let mapOpen=false;
 function drawDistrictMap(){
   const g=mapCanvas.getContext("2d"),w=320;
   g.fillStyle="#22343d";g.fillRect(0,0,w,w);
-  if(realWorld){realMapModule.drawRealMap(g,realWorld,player.position);const p=realMapModule.geographic(player.position.x,player.position.z);title.textContent="Tepito real · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5);return;}
+  if(realWorld){realMapModule.drawRealMap(g,realWorld,player.position);const p=realWorld.toGeo(player.position.x,player.position.z);title.textContent=realWorld.area+" · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5);return;}
   const coord=toMaster(player.position.x,player.position.z);
   if(masterView){
     const size=280,offset=20,scale=size/MASTER_SIZE;
@@ -1679,7 +1697,7 @@ function animate() {
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
   const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>5.0?"Sprint":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
-  const hudText=(realWorld?"Tepito":mode)+" · "+(realWorld?(realWorld.street||"Tepito"):world.tileAt(player.position.x,player.position.z).name)+(realWorld?"":" · "+heroState);
+  const hudText=(realWorld?realWorld.area:mode)+" · "+(realWorld?(realWorld.street||"Explorando"):world.tileAt(player.position.x,player.position.z).name)+(realWorld?"":" · "+heroState);
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);

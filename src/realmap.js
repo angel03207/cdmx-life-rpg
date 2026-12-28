@@ -145,6 +145,7 @@ function addStreetFacades(group,buildings,roads,spawn){
   }
   const ordered=[...buildings].sort((a,b)=>Math.hypot((a.minX+a.maxX)/2-spawn.x,(a.minZ+a.maxZ)/2-spawn.z)-Math.hypot((b.minX+b.maxX)/2-spawn.x,(b.minZ+b.maxZ)/2-spawn.z));
   for(const b of ordered){
+    if(boxes.length>43000)break;
     const poly=b.poly,h=b.top-.14;let area=0;
     for(let i=0;i<poly.length;i++){const a=poly[i],q=poly[(i+1)%poly.length];area+=a[0]*q[1]-q[0]*a[1];}
     if(Math.abs(area)<.01||h<1.8*unit)continue;
@@ -418,12 +419,24 @@ function addUrbanDetails(group,buildings,roads,spawn){
   return solids;
 }
 
-export function buildRealTepito(scene,data){
-  const ways=validate(data),group=new THREE.Group();group.name="Tepito OSM";
+export function buildRealTepito(scene,data,center=null){
+  const atHome=!center;
+  const [,lat,lon]=center||["Tepito",origin.lat,origin.lon];
+  const k=factor*Math.cos(lat*rad);
+  const local=(a,b)=>[(b-lon)*k,(lat-a)*factor];
+  const toGeo=(x,z)=>({lat:lat-z/factor,lon:lon+x/k});
+  const pois=[];
+  for(const e of data.elements||[]){
+    if(e.type!=="node"||!valid(e)||!e.tags?.name)continue;
+    const [x,z]=local(e.lat,e.lon);
+    if(inside(x,z))pois.push({name:String(e.tags.name).slice(0,64),x,z});
+  }
+
+  const ways=validate(data),group=new THREE.Group();group.name=center?.[0]||"Tepito";
   const buildings=[],roads=[],geos=[],roadGeos=[],walkGeos=[],candidates=[];
   const paints=[0xcab99b,0xd5c0ad,0xb7b8a7,0xc68c76,0x93a6a7,0xd1c9a4,0xbba6a3];
   for(const e of ways){
-    const t=e.tags||{},points=e.geometry.map(p=>project(p.lat,p.lon));
+    const t=e.tags||{},points=e.geometry.map(p=>local(p.lat,p.lon));
     if(t.highway&&!/proposed|construction|raceway|abandoned/.test(t.highway)){
       const width=roadWidth(t)*U;
       for(let i=1;i<points.length;i++){
@@ -463,7 +476,7 @@ export function buildRealTepito(scene,data){
   candidates.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
   const spawn=candidates.find(p=>!collide(p.x,p.z,buildings,1));
   if(!spawn)throw Error("No se encontró una calle libre");
-  if(!collide(-22,-225,buildings,2))Object.assign(spawn,{x:-22,z:-225,name:"Calle Matamoros"});
+  if(atHome&&!collide(-22,-225,buildings,2))Object.assign(spawn,{x:-22,z:-225,name:"Calle Matamoros"});
   const roadMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97});
   const buildingMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88});
   if(walkGeos.length){const walks=new THREE.Mesh(mergeColored(walkGeos),roadMat);walks.receiveShadow=true;group.add(walks);}
@@ -472,7 +485,18 @@ export function buildRealTepito(scene,data){
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(bounds.maxX-bounds.minX+4,bounds.maxZ-bounds.minZ+4),new THREE.MeshStandardMaterial({color:0xa7a39a,roughness:1}));
   ground.rotation.x=-Math.PI/2;ground.position.set((bounds.minX+bounds.maxX)/2,.09,(bounds.minZ+bounds.maxZ)/2);ground.receiveShadow=true;group.add(ground);
   roadMat.map=grain(streets.geometry,false);buildingMat.map=grain(blocks.geometry,true);
-  districtArt(group,buildings);
+  if(atHome)districtArt(group,buildings);
+  for(const b of buildings)if(b.name){
+    const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2;
+    if(inside(x,z))pois.push({name:b.name,x,z});
+  }
+  for(const {g,water} of (data.surfaces||[]).slice(0,60)){
+    if(g.length>1200)continue;
+    const shape=new THREE.Shape(g.map(p=>{const [x,z]=local(p.lat,p.lon);return new THREE.Vector2(x,-z);}));
+    const geo=new THREE.ShapeGeometry(shape);geo.rotateX(-Math.PI/2);
+    const patch=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:water?0x49889c:0x7c9956}));
+    patch.position.y=water?.101:.096;patch.receiveShadow=true;group.add(patch);
+  }
   addStreetFacades(group,buildings,roads,spawn);
   const furniture=addUrbanDetails(group,buildings,roads,spawn);const obstacles=buildings.concat(furniture);
   scene.add(group);
@@ -482,8 +506,8 @@ export function buildRealTepito(scene,data){
     const z=THREE.MathUtils.clamp(p.z+v.z*dt,bounds.minZ,bounds.maxZ);
     if(!collide(p.x,z,obstacles))p.z=z;else v.z=0;
   }
-  function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});}
-  return {group,buildings,roads,spawn,move,dispose,obstacles};
+  function dispose(){group.removeFromParent();group.traverse(o=>{if(o.isInstancedMesh)o.dispose();o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});}
+  return {group,buildings,roads,spawn,move,dispose,obstacles,center,pois,toGeo,area:group.name};
 }
 export function drawRealMap(g,world,position){
   const scale=Math.min(300/(bounds.maxX-bounds.minX),300/(bounds.maxZ-bounds.minZ));
@@ -493,6 +517,14 @@ export function drawRealMap(g,world,position){
   g.fillStyle="#d7b99b";
   for(const b of world.buildings){g.beginPath();b.poly.forEach((p,i)=>i?g.lineTo(px(p[0]),pz(p[1])):g.moveTo(px(p[0]),pz(p[1])));g.closePath();g.fill();}
   if(world.route?.length){g.beginPath();world.route.forEach(([x,z],i)=>i?g.lineTo(px(x),pz(z)):g.moveTo(px(x),pz(z)));g.strokeStyle="#ffcc39";g.lineWidth=3;g.stroke();const [x,z]=world.route.at(-1);g.fillStyle="#9d2725";g.beginPath();g.arc(px(x),pz(z),5,0,Math.PI*2);g.fill();}
+  for(const p of world.pois){
+    g.fillStyle=p===world.pin?"#ffdc54":"#15584e";
+    g.beginPath();g.arc(px(p.x),pz(p.z),p===world.pin?5:2.8,0,Math.PI*2);g.fill();
+  }
+  if(world.pin){
+    const p=world.pin,x=Math.min(173,Math.max(4,px(p.x)-55)),y=Math.max(32,pz(p.z)-9);
+    g.fillStyle="#102933";g.fillRect(x,y-15,144,19);g.fillStyle="white";g.font="bold 11px system-ui";g.fillText(p.name,x+5,y-2,134);
+  }
   g.fillStyle="#67ddff";g.beginPath();g.arc(px(position.x),pz(position.z),4.5,0,Math.PI*2);g.fill();
   g.fillStyle="#fff";g.font="bold 11px system-ui";g.fillText("N ↑   OpenStreetMap",10,15);
 }

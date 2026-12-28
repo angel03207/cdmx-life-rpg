@@ -1,6 +1,6 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {U} from './barrio.js?v=2';
-import {bounds,polygonBlocks} from './realmap.js?v=13';
+import {bounds,polygonBlocks} from './realmap.js?v=14';
 
 // Coordinates in the bundled OSM excerpt, in world units.
 const stops=[
@@ -55,7 +55,7 @@ export function navigation(world){
     return next;
   }
   const reachable=flood(nearest(world.spawn.x,world.spawn.z));
-  return stops.map(([label,x,z,action,reward])=>{
+  return (world.pin?[[world.pin.name,world.pin.x,world.pin.z,"Llegaste",0]]:world.center?[]:stops).map(([label,x,z,action,reward])=>{
     const i=nearest(x,z,reachable);
     return {label,x:X(i),z:Z(i),action,reward,next:flood(i)};
   });
@@ -69,17 +69,20 @@ export function startRoute(world,root){
   const point=new T.Object3D();point.rotation.x=-Math.PI/2;
   let near=false;
   ui.onclick=()=>{
+    if(world.pin){world.pin=null;routes=navigation(world);last=0;return;}
+    if(world.center)return;
     if(state.step===3)state.step=0;
     else if(near){state.cash+=routes[state.step].reward;state.step++;}
     else return;
     near=false;last=0;
     try{localStorage.setItem(key,JSON.stringify(state));}catch{}
   };
+  world.navigate=p=>{world.pin=p;routes=navigation(world);last=0;near=false;world.route=[];};
   world.tick=(p,yaw,open)=>{
     ui.hidden=open;
     const now=performance.now();if(now-last<125)return;
     last=now;
-    let min=Infinity;world.street="Tepito";
+    let min=Infinity;world.street="Explorando";
     for(const {a,b,name} of world.roads){
       if(!name)continue;
       const dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.z-a[1])*dz)/(dx*dx+dz*dz)));
@@ -87,7 +90,8 @@ export function startRoute(world,root){
       if(d<min){min=d;world.street=name.replace(/^Calle /,"");}
     }
     if(size!==world.obstacles.length){routes=navigation(world);size=world.obstacles.length;}
-    const r=routes[state.step];trail.count=0;world.route=[];
+    const r=routes[world.pin?0:state.step];trail.count=0;world.route=[];
+    if(!r&&world.center){ui.hidden=true;return;}
     if(!r){ui.textContent='Ruta completa · $'+state.cash+' MXN de juego · Repetir';ui.className='ready';return;}
     let i=cell(p.x,p.z);
     if(!(r.next[i]>=0)){
@@ -112,6 +116,11 @@ export function startRoute(world,root){
     const [x,z]=world.route[4]||[r.x,r.z];
     const turn=Math.atan2(x-p.x,p.z-z)+yaw;
     const arrow='↑↗→↘↓↙←↖'[(Math.round(turn*4/Math.PI)+8)%8];
+    if(world.pin){
+      ui.className=near?'ready':'';
+      ui.textContent=world.pin.name+'\n'+(near?'Llegaste a la zona':arrow+' '+Math.round((distance||direct)/U)+' m')+' · Quitar ruta ×';
+      return;
+    }
     ui.className=near?'ready':'';
     ui.textContent=(state.step+1)+'/3  '+r.label+' · $'+state.cash+'\n'+(near?r.action+'  +$'+r.reward:arrow+'  '+Math.round((distance||direct)/U)+' m');
   };
