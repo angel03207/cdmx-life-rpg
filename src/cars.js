@@ -15,7 +15,7 @@ async function load(name,length){
     }catch(e){console.info("Car asset",name,e);}finally{clearTimeout(timer);}
   }
   if(!bytes)throw Error("No se pudo descargar "+name);
-  const gltf=await loader.parseAsync(bytes,"");
+  let timer;const gltf=await Promise.race([loader.parseAsync(bytes,""),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Tiempo agotado al abrir "+name)),12000);})]).finally(()=>clearTimeout(timer));
   const model=gltf.scene;
   model.updateMatrixWorld(true);
   let bb=new THREE.Box3().setFromObject(model),sz=bb.getSize(new THREE.Vector3());
@@ -48,57 +48,64 @@ function blocked(x,z,obstacles,r){
 export async function addParkedCars(world,bounds){
   const settled=await Promise.allSettled(types.map(([name,length])=>load(name,length)));
   const models=settled.filter(x=>x.status==="fulfilled").map(x=>x.value);
-  const failures=settled.filter(x=>x.status==="rejected").length;
-  if(!world.group.parent){models.forEach(m=>disposeModel(m.root));return {count:0,models:0,failures};}
-  if(!models.length)return {count:0,models:0,failures};
+  const errors=settled.filter(x=>x.status==="rejected").map(x=>String(x.reason?.message||x.reason));const failures=errors.length;
+  if(!world.group.parent){models.forEach(m=>disposeModel(m.root));return {count:0,models:0,failures,errors};}
+  if(!models.length)return {count:0,models:0,failures,errors};
   const placements=models.map(()=>[]),roads=[...world.roads].sort((a,b)=>dist(world.spawn.x,world.spawn.z,a.a,a.b)-dist(world.spawn.x,world.spawn.z,b.a,b.b));
   let count=0;
   const carGroup=new THREE.Group();carGroup.name="Vehículos GLB estacionados";world.group.add(carGroup);
+  const candidates=[];
   for(const road of roads){
-    if(count>=32)break;
     const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],len=Math.hypot(dx,dz);
-    if(road.width<4.7*U||len<8.5*U)continue;
+    if(road.width<4*U||len<4.9*U)continue;
     const tx=dx/len,tz=dz/len,nx=tz,nz=-tx;
-    for(let s=4.2*U;s<len-3.1*U&&count<32;s+=9.3*U){
-      const idx=count%models.length,m=models[idx],side=(count%2===0?1:-1),halfW=m.width/2,halfL=m.length/2;
-      if(road.width<m.width+2.55*U)continue;
-      const offset=road.width/2-halfW-.19*U;
-      const x=road.a[0]+tx*s+nx*offset*side,z=road.a[1]+tz*s+nz*offset*side;
-      if(Math.hypot(x-world.spawn.x,z-world.spawn.z)<5*U)continue;
-      if(x-halfL<bounds.minX||x+halfL>bounds.maxX||z-halfL<bounds.minZ||z+halfL>bounds.maxZ)continue;
-      let safe=true;
-      for(let k=-1;k<=1&&safe;k+=.5){
-        const px=x+tx*halfL*k,pz=z+tz*halfL*k;
-        if(blocked(px,pz,world.obstacles,halfW+.19*U)){safe=false;break;}
-        if(roads.some(r=>{
-          if(r===road)return false;
-          const rx=r.b[0]-r.a[0],rz=r.b[1]-r.a[1],rl=Math.hypot(rx,rz);
-          return rl>0&&Math.abs((rx*tx+rz*tz)/rl)<.85&&dist(px,pz,r.a,r.b)<r.width/2+halfW+.3*U;
-        })){safe=false;break;}
-      }
-      if(!safe)continue;
-      const angle=Math.atan2(tx,tz)+(side<0?Math.PI:0);
-      placements[idx].push({x,z,angle});
-      const poly=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([l,w])=>[x+l*tx*halfL+w*nx*halfW,z+l*tz*halfL+w*nz*halfW]);
-      world.obstacles.push({poly,minX:Math.min(...poly.map(p=>p[0])),maxX:Math.max(...poly.map(p=>p[0])),minZ:Math.min(...poly.map(p=>p[1])),maxZ:Math.max(...poly.map(p=>p[1])),top:.14+m.height});
-      count++;
+    const n=Math.max(1,Math.ceil(len/(4.5*U)));
+    for(let j=0;j<n;j++)for(const side of [1,-1]){
+      const s=(j+.5)*len/n,x=road.a[0]+tx*s,z=road.a[1]+tz*s;
+      candidates.push({road,tx,tz,nx,nz,side,x,z,score:Math.hypot(x-world.spawn.x,z-world.spawn.z)});
     }
   }
-  const dummy=new THREE.Object3D(),matrix=new THREE.Matrix4();
+  candidates.sort((a,b)=>a.score-b.score);
+  for(const p of candidates){
+    if(count>=24)break;
+    const {road,tx,tz,nx,nz,side}=p;
+    for(let attempt=0;attempt<models.length;attempt++){
+      const idx=(count+attempt)%models.length,m=models[idx],halfW=m.width/2,halfL=m.length/2;
+      if(road.width<m.width+2.0*U)continue;
+      const offset=road.width/2-halfW-.12*U,x=p.x+nx*offset*side,z=p.z+nz*offset*side;
+      if(Math.hypot(x-world.spawn.x,z-world.spawn.z)<3.8*U)continue;
+      const radius=Math.hypot(halfL,halfW);
+      if(x-radius<bounds.minX||x+radius>bounds.maxX||z-radius<bounds.minZ||z+radius>bounds.maxZ)continue;
+      let safe=true;
+      for(let k=-1;k<=1&&safe;k+=.25){
+        const px=x+tx*halfL*k,pz=z+tz*halfL*k;
+        if(blocked(px,pz,world.obstacles,halfW+.12*U)){safe=false;break;}
+      }
+      if(!safe)continue;
+      // Require the footprint to remain in the mapped roadway, including
+      // adjacent segments, rather than rejecting every nearby intersection.
+      const poly=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([l,w])=>[x+l*tx*halfL+w*nx*halfW,z+l*tz*halfL+w*nz*halfW]);
+      if(!poly.every(([px,pz])=>roads.some(r=>dist(px,pz,r.a,r.b)<=r.width/2+.18*U)))continue;
+      if(roads.some(r=>{
+        const rx=r.b[0]-r.a[0],rz=r.b[1]-r.a[1],rl=Math.hypot(rx,rz);
+        return r!==road&&rl>0&&Math.abs((rx*tx+rz*tz)/rl)<.65&&dist(x,z,r.a,r.b)<r.width/2+.25*U;
+      }))continue;
+      const angle=Math.atan2(tx,tz)+(side<0?Math.PI:0);
+      placements[idx].push({x,z,angle});
+      world.obstacles.push({poly,minX:Math.min(...poly.map(p=>p[0])),maxX:Math.max(...poly.map(p=>p[0])),minZ:Math.min(...poly.map(p=>p[1])),maxZ:Math.max(...poly.map(p=>p[1])),top:.14+m.height});
+      count++;break;
+    }
+  }
   models.forEach((m,idx)=>{
     const list=placements[idx];
     if(!list.length){disposeModel(m.root);return;}
-    m.root.updateMatrixWorld(true);
-    m.root.traverse(mesh=>{
-      if(!mesh.isMesh)return;
-      const inst=new THREE.InstancedMesh(mesh.geometry,mesh.material,list.length);
-      for(let i=0;i<list.length;i++){
-        const p=list[i];dummy.position.set(p.x,.14,p.z);dummy.rotation.set(0,p.angle,0);dummy.updateMatrix();
-        matrix.multiplyMatrices(dummy.matrix,mesh.matrixWorld);inst.setMatrixAt(i,matrix);
-      }
-      inst.instanceMatrix.needsUpdate=true;inst.receiveShadow=true;inst.castShadow=false;
-      inst.computeBoundingSphere();carGroup.add(inst);
-    });
+    for(const p of list){
+      const vehicle=new THREE.Group();
+      vehicle.name=m.name;vehicle.add(m.root.clone(true));vehicle.position.set(p.x,.14,p.z);vehicle.rotation.y=p.angle;
+      vehicle.traverse(mesh=>{if(mesh.isMesh){mesh.castShadow=false;mesh.receiveShadow=true;}});
+      carGroup.add(vehicle);
+    }
   });
-  return {count,models:placements.filter(p=>p.length).length,failures};
+  const closest=Math.min(...placements.flat().map(p=>Math.hypot(p.x-world.spawn.x,p.z-world.spawn.z)/U));
+  return {count,models:placements.filter(p=>p.length).length,failures,errors,closest:Number.isFinite(closest)?Math.round(closest):null};
 }

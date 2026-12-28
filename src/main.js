@@ -1469,9 +1469,9 @@ osmButton.addEventListener("click",async()=>{
     resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();
     const baseStatus=osmStatus.textContent;
     osmStatus.textContent=baseStatus+" · Cargando modelos de carros…";
-    import("./cars.js?v=1").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
+    import("./cars.js?v=2").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
       if(realWorld!==next)return;
-      osmStatus.textContent=baseStatus+" · "+result.count+" carros GLB ("+result.models+" modelos)."+(result.failures?" Algunos modelos no cargaron.":"");
+      osmStatus.textContent=baseStatus+" · "+result.count+" carros GLB ("+result.models+" modelos)."+(result.closest!=null?" · Más cercano: "+result.closest+" m.":"")+(result.failures?" Error: "+result.errors.join(" / "):result.count===0?" No se encontraron espacios.":"");
     }).catch(error=>{
       if(realWorld===next)osmStatus.textContent=baseStatus+" · Vehículos no disponibles: "+String(error.message||error);
       console.warn("Car models",error);

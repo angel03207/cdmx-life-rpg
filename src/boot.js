@@ -5,7 +5,7 @@ function showFailure(message){
   if(!loading.isConnected)return;
   loading.textContent="";
   const title=document.createElement("div");
-  title.textContent="No se pudo iniciar CDMX LIFE RPG (V11)";
+  title.textContent="No se pudo iniciar CDMX LIFE RPG (V12)";
   const detail=document.createElement("div");
   detail.style.cssText="font-size:12px;max-width:300px;overflow-wrap:anywhere;margin:10px auto";
   detail.textContent=String(message);
@@ -17,7 +17,7 @@ function showFailure(message){
 }
 const watchdog=setTimeout(()=>{if(!settled)showFailure("El inicio tardó demasiado. Comprueba la conexión y reintenta.");},25000);
 try{
-  await import("./main.js?v=tepito-cars11");
+  await import("./main.js?v=tepito-cars12");
   settled=true;
   clearTimeout(watchdog);
   if(loading.isConnected)showFailure("No se completó la primera escena.");
