@@ -258,7 +258,7 @@ function addStreetFacades(group,buildings,roads,spawn){
 // Decorative urban furniture follows mapped streets. No fictional changes
 // to the geographic data. Physical objects get simple footprint colliders.
 function addUrbanDetails(group,buildings,roads,spawn){
-  const props=[],solids=[],boxes=[],cylinders=[],dummy=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+  const props=[],solids=[],boxes=[],cylinders=[],networkPoles=[],dummy=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
   const floor=.14,stalls=[0xb74e42,0x41799d,0xd7a545,0x56876b];
   function instance(list,c,x,y,z,w,h,d,rot=0,q=null){
     dummy.position.set(x,y,z);dummy.rotation.set(0,rot,0);if(q)dummy.quaternion.copy(q);dummy.scale.set(w,h,d);dummy.updateMatrix();
@@ -266,7 +266,7 @@ function addUrbanDetails(group,buildings,roads,spawn){
   }
   const box=(c,x,y,z,w,h,d,r=0)=>instance(boxes,c,x,y,z,w*U,h*U,d*U,r);
   const pole=(c,x,y,z,r,h)=>instance(cylinders,c,x,y,z,r*2*U,h*U,r*2*U);
-  function wire(a,b,c=0x414345,r=.018){
+  function wire(a,b,c=0x35383b,r=.028){
     const p=new THREE.Vector3(...a),v=new THREE.Vector3(...b).sub(p);
     if(v.lengthSq()<.001)return;
     const mid=p.clone().addScaledVector(v,.5),q=new THREE.Quaternion().setFromUnitVectors(up,v.clone().normalize());
@@ -302,28 +302,26 @@ function addUrbanDetails(group,buildings,roads,spawn){
     }
     if(road.width>=7*U)for(let s=4*U;s<len-4*U;s+=7*U)box(0xdacb9d,a[0]+tx*s,.14,a[1]+tz*s,2.3,.018,.09,rot);
     for(const side of [-1,1]){
-      let previous=null;
-      const off=(road.width/2+.83*U)*side;
-      const count=Math.max(1,Math.floor(len/(15*U)));
-      for(let j=0;j<count&&poleCount<100;j++){
-        const s=(j+.5)*len/count,x=a[0]+tx*s+nx*off,z=a[1]+tz*s+nz*off;
-        if(!clear(x,z,.20*U,road)){previous=null;continue;}
-        const h=5.8,y=floor+h*U;
-        pole(0x9b9890,x,floor+h*U/2,z,.115,h);
-        pole(0x676b69,x,floor+.24*U,z,.15,.48);
-        box(0x6e7472,x,y-.18*U,z,1.05,.10,.13,rot);
+      const count=Math.max(1,Math.ceil(len/(11*U)));
+      for(let j=0;j<count&&poleCount<190;j++){
+        const s=(j+.5)*len/count;
+        let point=null;
+        for(const setback of [.83,.55,.28,1.10]){
+          const off=(road.width/2+setback*U)*side,x=a[0]+tx*s+nx*off,z=a[1]+tz*s+nz*off;
+          if(clear(x,z,.17*U,road)&&!networkPoles.some(p=>Math.hypot(p.x-x,p.z-z)<5.5*U)){point={x,z};break;}
+        }
+        if(!point)continue;
+        const {x,z}=point,h=6.5,y=floor+h*U;
+        pole(0x9b9890,x,floor+h*U/2,z,.13,h);
+        pole(0x676b69,x,floor+.24*U,z,.16,.48);
+        box(0x555c5e,x,y-.13*U,z,1.42,.12,.15,rot+Math.PI/2);
+        box(0x555c5e,x,y-1.05*U,z,.92,.10,.12,rot+Math.PI/2);
         const tip=[x-nx*side*1.12*U,y-.24*U,z-nz*side*1.12*U];
         wire([x,y-.48*U,z],tip,0x676d6e,.055);
         box(0xe3dbc0,tip[0],tip[1]-.05*U,tip[2],.32,.12,.42,rot);
-        for(const k of [-.34,.34]){
-          const px=x+tx*k*U,pz=z+tz*k*U;
-          pole(0xb0a58f,px,y-.06*U,pz,.07,.20);
-          if(previous&&Math.hypot(x-previous.x,z-previous.z)<26*U){
-            const pa=[previous.x+tx*k*U,previous.y,previous.z+tz*k*U],pb=[px,y,pz],mid=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2-.40*U,(pa[2]+pb[2])/2];
-            wire(pa,mid);wire(mid,pb);
-          }
-        }
-        previous={x,y,z};reserve(x,z,.19*U,h);poleCount++;
+        for(const k of [-.55,0,.55])pole(0xb0a58f,x+nx*k*U,y,z+nz*k*U,.075,.22);
+        networkPoles.push({x,y:y+.11*U,z,nx,nz,tx,tz,road,side,degree:0});
+        reserve(x,z,.19*U,h);poleCount++;
       }
       // Small stalls occupy wider free setbacks, never the driving lane.
       const s=len*.38,offset=(road.width/2+1.75*U)*side,x=a[0]+tx*s+nx*offset,z=a[1]+tz*s+nz*offset;
@@ -354,6 +352,57 @@ function addUrbanDetails(group,buildings,roads,spawn){
       }
     }
   }
+  // Connect the full street network after all poles have been placed.
+  // Each possible span is checked against actual building footprints.
+  const links=[],edges=[],joined=new Set(),parent=networkPoles.map((_,i)=>i);
+  function root(i){while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+  function freeSpan(a,b){
+    const len=Math.hypot(b.x-a.x,b.z-a.z);
+    const steps=Math.ceil(len/(.65*U));
+    for(let i=0;i<=steps;i++){
+      const t=i/steps,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+      if(collide(x,z,buildings,.65*U))return false;
+    }
+    return true;
+  }
+  for(let i=0;i<networkPoles.length;i++)for(let j=i+1;j<networkPoles.length;j++){
+    const a=networkPoles[i],b=networkPoles[j],d=Math.hypot(b.x-a.x,b.z-a.z);
+    if(d>48*U||d<2*U)continue;
+    const alignment=Math.abs(((b.x-a.x)*a.tx+(b.z-a.z)*a.tz)/d);
+    const same=a.road===b.road&&a.side===b.side;
+    const nearbyStreet=a.road.name&&a.road.name===b.road.name;
+    const score=d*(same?.65:nearbyStreet?.82:1.0)*(1+.45*(1-alignment));
+    edges.push({i,j,d,score});
+  }
+  edges.sort((a,b)=>a.score-b.score);
+  function connect(e){
+    const a=networkPoles[e.i],b=networkPoles[e.j],key=e.i+":"+e.j;
+    if(joined.has(key)||a.degree>=4||b.degree>=4||!freeSpan(a,b))return false;
+    joined.add(key);links.push(e);a.degree++;b.degree++;
+    parent[root(e.i)]=root(e.j);return true;
+  }
+  // Build a spanning forest first, then add short street/corner links.
+  for(const e of edges)if(root(e.i)!==root(e.j))connect(e);
+  for(const e of edges){
+    const a=networkPoles[e.i],b=networkPoles[e.j];
+    if(e.d<22*U&&(a.degree<2||b.degree<2)&&a.degree<3&&b.degree<3)connect(e);
+  }
+  for(const {i,j,d} of links){
+    const a=networkPoles[i],b=networkPoles[j];
+    const flip=a.nx*b.nx+a.nz*b.nz<0?-1:1;
+    const specs=[[-.55,0,.026],[0,0,.026],[.55,0,.026],[-.34,1.05,.035],[.34,1.05,.035],[0,1.55,.045]];
+    for(const [off,drop,r] of specs){
+      const p=[a.x+a.nx*off*U,a.y-drop*U,a.z+a.nz*off*U];
+      const q=[b.x+b.nx*off*flip*U,b.y-drop*U,b.z+b.nz*off*flip*U];
+      const sag=Math.min(.80,.12+d/U*.015)*(drop>0?1.10:1)*U;
+      let last=p;
+      for(let k=1;k<=4;k++){
+        const t=k/4,point=[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t-4*sag*t*(1-t),p[2]+(q[2]-p[2])*t];
+        wire(last,point,drop>0?0x292c30:0x35383a,r);last=point;
+      }
+    }
+  }
+  group.userData.powerGrid={poles:networkPoles.length,spans:links.length,cables:links.length*6,isolated:networkPoles.filter(p=>p.degree===0).length,components:new Set(networkPoles.map((_,i)=>root(i))).size};
   batch(boxes,new THREE.BoxGeometry(1,1,1),"Puestos, banquetas y señales");
   batch(cylinders,new THREE.CylinderGeometry(.5,.5,1,8),"Postes, cableado y mobiliario");
   return solids;

@@ -9,7 +9,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=8"),
+      import("./realmap.js?v=9"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1465,7 +1465,7 @@ osmButton.addEventListener("click",async()=>{
     realWorld=next;for(const tile of world.loaded.values())tile.group.visible=false;
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
     attribution.style.display="block";osmButton.textContent="Volver al barrio de prueba";
-    osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos reales. Alturas estimadas si faltan datos.";
+    osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos · "+(next.group.userData.powerGrid?.poles||0)+" postes · "+(next.group.userData.powerGrid?.cables||0)+" cables. Alturas estimadas.";
     resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();
   }catch(e){osmStatus.textContent="No se pudo cargar el mapa real. El barrio anterior sigue disponible. "+String(e.message||e);console.warn("OSM",e);}
   finally{osmButton.disabled=false;}
