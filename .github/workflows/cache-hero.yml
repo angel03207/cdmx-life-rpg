@@ -1,0 +1,37 @@
+name: Cache hero model
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cache-hero.yml'
+permissions:
+  contents: write
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and validate CC0 model
+        run: |
+          mkdir -p assets
+          curl --fail --location --retry 2 --max-time 120 'https://grab3d.com/dl/man-in-t-shirt-rigged/man-in-t-shirt-rigged.glb' -o assets/hero-base.glb
+          python - <<'PY'
+          import struct,json
+          from pathlib import Path
+          data=Path('assets/hero-base.glb').read_bytes()
+          assert len(data)>20 and data[:4]==b'glTF'
+          version,total,chunk_len,chunk_type=struct.unpack_from('<IIII',data,4)
+          assert version==2 and total==len(data) and chunk_type==0x4E4F534A
+          model=json.loads(data[20:20+chunk_len])
+          assert model.get('skins') and model.get('animations')
+          print([a.get('name') for a in model['animations']])
+          PY
+      - name: Store model in repository
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/hero-base.glb
+          if ! git diff --cached --quiet; then
+            git commit -m 'Cache CC0 rigged hero model'
+            git push
+          fi
