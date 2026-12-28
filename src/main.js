@@ -620,6 +620,74 @@ player.userData.humanoid={skeleton:humanoidSkeleton,bodyMeshes,outfitMeshes,
 leftArm.rotation.z=-.055; rightArm.rotation.z=.055;
 player.position.set(0,0.12,5);
 scene.add(player);
+
+// V6: imported rigged mesh. Keep the procedural character as a safe fallback.
+let heroMixer=null, heroActions={}, heroCurrent=null, heroModel=null;
+const oldCharacterParts=player.children.slice();
+const heroAssetURL="https://grab3d.com/dl/man-in-t-shirt-rigged/man-in-t-shirt-rigged.glb";
+async function loadHeroModel(){
+  try {
+    const {GLTFLoader}=await import("https://esm.sh/three@0.160.0/examples/jsm/loaders/GLTFLoader.js");
+    const loader=new GLTFLoader();
+    let gltf;
+    try{gltf=await loader.loadAsync(new URL("../assets/hero-base.glb",import.meta.url).href);}
+    catch(localError){gltf=await loader.loadAsync(heroAssetURL);}
+    const model=gltf.scene;
+    model.updateMatrixWorld(true);
+    const box=new THREE.Box3().setFromObject(model);
+    const size=box.getSize(new THREE.Vector3());
+    if(!Number.isFinite(size.y)||size.y<.01)throw new Error("Invalid hero mesh");
+    let rigged=false;
+    model.traverse(o=>{if(o.isSkinnedMesh)rigged=true;if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
+    if(!rigged)throw new Error("Hero lacks a skinned mesh");
+    const holder=new THREE.Group();
+    holder.name="hero.V6";
+    const scale=2.60/size.y;
+    model.scale.multiplyScalar(scale);
+    const center=box.getCenter(new THREE.Vector3());
+    model.position.add(new THREE.Vector3(-center.x*scale,-box.min.y*scale,-center.z*scale));
+    holder.add(model);
+    const mixer=new THREE.AnimationMixer(model);
+    const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
+    const walk=clipFor(/walk/i),run=clipFor(/run|jog/i),idle=clipFor(/idle|stand|breath/i);
+    if(!walk||!run)throw new Error("Walk/run clips unavailable");
+    // Keep root translation in place; the joystick owns world movement.
+    const inPlace=clip=>{
+      const copy=clip.clone();
+      for(const track of copy.tracks){
+        if(/(?:hips|pelvis|root).*\.position$/i.test(track.name)&&track.getValueSize()===3){
+          const x=track.values[0],z=track.values[2];
+          for(let i=0;i<track.values.length;i+=3){track.values[i]=x;track.values[i+2]=z;}
+        }
+      }
+      return copy;
+    };
+    const idleClip=idle?inPlace(idle):inPlace(walk);
+    heroActions={idle:mixer.clipAction(idleClip),walk:mixer.clipAction(inPlace(walk)),run:mixer.clipAction(inPlace(run))};
+    if(!idle){heroActions.idle.time=idleClip.duration*.24;heroActions.idle.paused=true;}
+    heroActions.idle.play();heroCurrent=heroActions.idle;
+    player.add(holder);
+    for(const o of oldCharacterParts)o.visible=false;
+    heroModel=holder;heroMixer=mixer;
+    console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
+  }catch(error){console.warn("CDMX V6: keeping safe fallback",error);}
+}
+function updateHeroAnimation(delta,strength,run){
+  if(!heroMixer)return;
+  const mode=strength<.025?"idle":run>.45?"run":"walk";
+  const next=heroActions[mode];
+  if(next!==heroCurrent){
+    heroCurrent.fadeOut(.18);
+    next.reset().fadeIn(.18).play();
+    if(mode==="idle"&&next.getClip().name.toLowerCase().includes("walk")){next.time=next.getClip().duration*.24;next.paused=true;}
+    heroCurrent=next;
+  }
+  if(mode==="walk")next.setEffectiveTimeScale(.65+strength*.55);
+  if(mode==="run")next.setEffectiveTimeScale(.85+run*.2);
+  heroMixer.update(delta);
+}
+loadHeroModel();
+
 let walkTime = 0;
 let idleTime = 0;
 
@@ -731,7 +799,8 @@ function animate() {
     arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  player.position.y=.12+(1-Math.cos(walkTime*2))*.013*gait;
+  player.position.y=heroMixer ? .12 : .12+(1-Math.cos(walkTime*2))*.013*gait;
+  updateHeroAnimation(delta,strength,run);
   // Small secondary hand motions, with the sleeve and skin following their bones.
   for(let i=0;i<2;i++){
     wrists[i].rotation.x=THREE.MathUtils.lerp(wrists[i].rotation.x,.045*Math.sin(walkTime+i*Math.PI)*gait,ease);
