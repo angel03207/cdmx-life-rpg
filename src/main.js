@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
+import { buildBarrio, surfaceHeight, moveWithCollisions, shortenCamera } from "./barrio.js?v=1";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
@@ -50,89 +51,8 @@ function updateLocalShadows(position){
   sun.position.set(x-25,40,z+20);
 }
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x667b62 }));
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
-
-// A more readable city street: asphalt texture-like markings and curb accents.
-const curbMat = new THREE.MeshStandardMaterial({ color: 0xddd5c5, roughness: 0.95 });
-const yellowPaint = new THREE.MeshStandardMaterial({ color: 0xe8bd48, roughness: 0.85 });
-for (let side of [-1, 1]) {
-  block(0.22, 0.18, 190, side * 7.15, 0.16, 0, curbMat, false);
-  block(0.12, 0.025, 190, side * 6.7, 0.14, 0, yellowPaint, false);
-}
-// Street lamps and small trees make the avenue feel less like a test grid.
-const poleMat = new THREE.MeshStandardMaterial({ color: 0x343b40, metalness: 0.45, roughness: 0.55 });
-const leafMat = new THREE.MeshStandardMaterial({ color: 0x47734b, roughness: 1 });
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x70513a, roughness: 1 });
-for (let z = -42; z <= 42; z += 28) {
-  for (const side of [-1, 1]) {
-    const x = side * 8.8;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 5.2, 8), poleMat);
-    pole.position.set(x, 2.6, z);
-    pole.castShadow = true;
-    scene.add(pole);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.07, 0.07), poleMat);
-    arm.position.set(x - side * 0.38, 5.1, z);
-    scene.add(arm);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.28), new THREE.MeshStandardMaterial({ color: 0xffe6a6, emissive: 0x7a5522, emissiveIntensity: 0.25 }));
-    lamp.position.set(x - side * 0.78, 5.03, z);
-    scene.add(lamp);
-  }
-}
-for (let z = -38; z <= 38; z += 25) {
-  for (const side of [-1, 1]) {
-    const x = side * 12.5;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.2, 7), trunkMat);
-    trunk.position.set(x, 1.1, z);
-    trunk.castShadow = true;
-    scene.add(trunk);
-    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.35, 1), leafMat);
-    crown.position.set(x, 3, z);
-    crown.castShadow = true;
-    scene.add(crown);
-  }
-}
-
-const roadMat = new THREE.MeshStandardMaterial({ color: 0x30363b, roughness: 0.95 });
-const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xb9b6a9 });
-const lineMat = new THREE.MeshStandardMaterial({ color: 0xf2df9b });
-function block(w, h, d, x, y, z, material, shadow = true) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = shadow;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return mesh;
-}
-
-// Starter city grid: broad avenue, sidewalks and simple building blocks.
-block(14, 0.12, 190, 0, 0.06, 0, roadMat, false);
-block(190, 0.12, 14, 0, 0.061, 0, roadMat, false);
-for (let i = -85; i <= 85; i += 10) {
-  block(0.14, 0.025, 3.2, 0, 0.14, i, lineMat, false);
-  block(3.2, 0.025, 0.14, i, 0.14, 0, lineMat, false);
-}
-block(18, 0.25, 190, -16, 0.12, 0, sidewalkMat, false);
-block(18, 0.25, 190, 16, 0.12, 0, sidewalkMat, false);
-block(190, 0.25, 18, 0, 0.12, -16, sidewalkMat, false);
-block(190, 0.25, 18, 0, 0.12, 16, sidewalkMat, false);
-
-const colors = [0xc9b69a, 0xd6d0c2, 0x9daeb0, 0xc77f62, 0xb8b5a8, 0xe0c9a3];
-for (let x = -45; x <= 45; x += 18) {
-  for (let z = -45; z <= 45; z += 18) {
-    if (Math.abs(x) < 12 || Math.abs(z) < 12) continue;
-    const height = 7 + Math.random() * 13;
-    const mat = new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.88 });
-    block(10, height, 10, x, height / 2, z, mat);
-    // Dark window strips give the placeholder buildings a city-like rhythm.
-    const windows = new THREE.MeshStandardMaterial({ color: 0x344b57, roughness: 0.35, metalness: 0.15 });
-    for (let y = 2.5; y < height - 1; y += 3) {
-      block(7.8, 1, 0.08, x, y, z + 5.05, windows, false);
-    }
-  }
-}
+const barrio=buildBarrio(scene);
+const colliders=barrio.colliders;
 
 // Protagonista CDMX: humanoide con esqueleto, piel y ropa independientes.
 const player = new THREE.Group();
@@ -1526,7 +1446,7 @@ addEventListener("blur",()=>{pointerId=null;lookPointerId=null;moveX=moveY=0;sti
 const clock = new THREE.Clock();
 const desiredCamera = new THREE.Vector3(), target = new THREE.Vector3(), aim = new THREE.Vector3();
 const direction=new THREE.Vector3(), velocity=new THREE.Vector3();
-let speed=0, gait=0, nextBlink=3.2, blinkStart=-10;
+let speed=0, gait=0, nextBlink=3.2, blinkStart=-10, floorY=.12;
 camera.position.set(0,2.47,0.08);
 function animate() {
   requestAnimationFrame(animate);
@@ -1547,7 +1467,7 @@ function animate() {
     velocity.lerp(direction.multiplyScalar(goal),movementEase);
   }else velocity.multiplyScalar(Math.exp(-(jump.airborne?1.0:13)*delta));
   if(!jump.airborne&&strength===0&&velocity.lengthSq()<.0016)velocity.set(0,0,0);
-  player.position.addScaledVector(velocity,delta);
+  moveWithCollisions(player.position,velocity,delta,colliders);
   player.position.x=THREE.MathUtils.clamp(player.position.x,-92,92);
   player.position.z=THREE.MathUtils.clamp(player.position.z,-92,92);
   if(Math.abs(player.position.x)>=92&&Math.sign(velocity.x)===Math.sign(player.position.x))velocity.x=0;
@@ -1570,7 +1490,8 @@ function animate() {
     arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  player.position.y=.12+jump.height+(heroMixer?0:(1-Math.cos(walkTime*2))*.013*gait);
+  floorY=THREE.MathUtils.lerp(floorY,surfaceHeight(player.position.x,player.position.z),1-Math.exp(-16*delta));
+  player.position.y=floorY+jump.height+(heroMixer?0:(1-Math.cos(walkTime*2))*.013*gait);
   updateHeroAnimation(delta,speed);
   jumpButton.style.opacity=jump.airborne?".55":"1";
   // Small secondary hand motions, with the sleeve and skin following their bones.
@@ -1583,14 +1504,16 @@ function animate() {
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
   const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
-  const hudText=mode+" · "+heroState;
+  const hudText=mode+" · Barrio V1 · "+heroState;
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
-  camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));
+  const cameraBlocked=shortenCamera(target,desiredCamera,colliders);
+  if(cameraBlocked)camera.position.copy(desiredCamera);
+  else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,colliders);}
   aim.copy(target);
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
