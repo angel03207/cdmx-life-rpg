@@ -639,6 +639,14 @@ try{
   if(!new URLSearchParams(location.search).has("gorra"))capPreference=localStorage.getItem("cdmx-backward-cap")==="1";
 }catch(error){}
 let capButton=null;
+let tattooButton=null,heroTattoo=null,tattooPreference=false;
+try{tattooPreference=localStorage.getItem("cdmx-tattoo")==="1";}catch(error){}
+function syncTattooButton(){
+  if(!tattooButton)return;
+  tattooButton.hidden=!heroTattoo;
+  tattooButton.textContent=tattooPreference?"Quitar tatuaje":"Poner tatuaje";
+  tattooButton.setAttribute("aria-pressed",String(tattooPreference));
+}
 function syncCapButton(){
   if(!capButton)return;
   capButton.hidden=!heroCap;
@@ -873,6 +881,108 @@ function fitUrbanAccessories(model,holder){
   }
   return count;
 }
+// Reversible blackwork applied in rest-pose coordinates. No external art,
+ // no changes to the saved GLB, no decals floating above animated skin.
+function prepareUrbanTattoo(model){
+  model.updateWorldMatrix(true,true);
+  const boneList=[];
+  model.traverse(o=>{if(o.isBone)boneList.push(o);});
+  const clean=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const wrist=boneList.find(o=>/(righthand|rightwrist|handr|wristr|rhand|rwrist)$/.test(clean(o.name)));
+  if(!wrist||!wrist.parent?.isBone)return null;
+  let elbow=wrist.parent;
+  while(elbow.parent?.isBone&&/twist|roll/i.test(elbow.name))elbow=elbow.parent;
+  if(!/forearm|lowerarm|elbow/i.test(elbow.name))return null;
+  const start=elbow.getWorldPosition(new THREE.Vector3());
+  const end=wrist.getWorldPosition(new THREE.Vector3());
+  const axis=end.clone().sub(start), length=axis.length();
+  const height=new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).y;
+  if(length<height*.06||length>height*.25)return null;
+  axis.normalize();
+  const side=new THREE.Vector3(0,0,1).cross(axis);
+  if(side.lengthSq()<.01)side.set(1,0,0).cross(axis);
+  side.normalize();
+  const canvas=document.createElement("canvas");
+  canvas.width=256;canvas.height=512;
+  const g=canvas.getContext("2d");
+  g.clearRect(0,0,256,512);
+  g.strokeStyle="rgba(35,24,24,.86)";g.lineWidth=5;
+  g.lineCap="round";g.lineJoin="round";
+  // Original ornamental design, centered to leave soft margins.
+  for(let i=0;i<5;i++){
+    const y=86+i*84;
+    g.beginPath();g.moveTo(128,y-39);
+    g.bezierCurveTo(40,y-12,40,y+16,128,y+39);
+    g.bezierCurveTo(216,y+16,216,y-12,128,y-39);g.stroke();
+    g.beginPath();g.moveTo(128,y-36);g.lineTo(128,y+36);
+    for(const a of [-1,1]){
+      for(let j=-1;j<=1;j++){
+        g.moveTo(128,y+j*14);g.lineTo(128+a*31,y+j*14-12);
+      }
+    }
+    g.stroke();
+    g.beginPath();g.arc(128,y,10,0,Math.PI*2);g.stroke();
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  const enabled={value:tattooPreference?1:0};
+  const world=new THREE.Vector3(), rel=new THREE.Vector3();
+  const affected=new Set();
+  model.traverse(mesh=>{
+    if(!mesh.isSkinnedMesh||!mesh.geometry)return;
+    const geometry=mesh.geometry;
+    const pos=geometry.getAttribute("position"),indices=geometry.getAttribute("skinIndex"),weights=geometry.getAttribute("skinWeight");
+    if(!pos||!indices||!weights||!mesh.skeleton)return;
+    const coords=new Float32Array(pos.count*3);
+    let hit=0;
+    for(let i=0;i<pos.count;i++){
+      let w=0;
+      for(let j=0;j<4;j++){
+        const b=mesh.skeleton.bones[indices.array[i*indices.itemSize+j]];
+        if(b===elbow||b===wrist|| (b?.parent===elbow&&/twist|roll/i.test(b.name)))w+=weights.array[i*weights.itemSize+j];
+      }
+      mesh.getVertexPosition(i,world).applyMatrix4(mesh.matrixWorld);
+      rel.copy(world).sub(start);
+      const t=rel.dot(axis)/length;
+      const u=.5+rel.dot(side)/(length*.62);
+      const mask=THREE.MathUtils.smoothstep(w,.25,.75)*THREE.MathUtils.smoothstep(t,.06,.20)*(1-THREE.MathUtils.smoothstep(t,.79,.94));
+      coords.set([u,t,mask],i*3);
+      if(mask>.1)hit++;
+    }
+    if(hit<8)return;
+    const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    let changed=false;
+    const next=materials.map(mat=>{
+      if(!mat?.isMeshStandardMaterial||mat.transparent)return mat;
+      if(/shirt|sleeve|cloth|fabric|jacket|glove|ropa|camisa/i.test(mat.name||""))return mat;
+      const copy=mat.clone();
+      const namedSkin=/skin|body|piel|flesh/i.test(mat.name||"");
+      copy.onBeforeCompile=shader=>{
+        shader.uniforms.cdmxTattooMap={value:texture};
+        shader.uniforms.cdmxTattooEnabled=enabled;
+        shader.vertexShader="attribute vec3 cdmxTattooCoord; varying vec3 vCdmxTattoo;\n"+shader.vertexShader;
+        shader.vertexShader=shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nvCdmxTattoo=cdmxTattooCoord;");
+        shader.fragmentShader="uniform sampler2D cdmxTattooMap; uniform float cdmxTattooEnabled; varying vec3 vCdmxTattoo;\n"+shader.fragmentShader;
+        const skinMask=namedSkin?"1.0":"smoothstep(0.01,0.09,diffuseColor.r-diffuseColor.b)*smoothstep(0.0,0.05,diffuseColor.r-diffuseColor.g)*smoothstep(0.045,0.10,diffuseColor.r)";
+        shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`#include <map_fragment>
+          vec4 ink=texture2D(cdmxTattooMap,clamp(vCdmxTattoo.xy,0.0,1.0));
+          float skinMask=${skinMask};
+          float edge=smoothstep(0.0,0.09,vCdmxTattoo.x)*(1.0-smoothstep(0.91,1.0,vCdmxTattoo.x));
+          float opacity=ink.a*clamp(vCdmxTattoo.z,0.0,1.0)*skinMask*edge*cdmxTattooEnabled*0.75;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.022,0.015,0.013),opacity);
+        `);
+      };
+      copy.customProgramCacheKey=()=>"cdmx-tattoo-v1-"+Number(namedSkin);
+      changed=true;affected.add(copy);return copy;
+    });
+    if(!changed)return;
+    mesh.geometry=geometry.clone();
+    mesh.geometry.setAttribute("cdmxTattooCoord",new THREE.BufferAttribute(coords,3));
+    mesh.material=Array.isArray(mesh.material)?next:next[0];
+  });
+  if(!affected.size){texture.dispose();return null;}
+  return {enabled,texture};
+}
 function prepareHeroProportions(model,holder){
   if(new URLSearchParams(location.search).get("proporciones")==="original")return null;
   model.updateWorldMatrix(true,true);
@@ -959,6 +1069,11 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
         nextCap.visible=capPreference;
       }catch(error){console.warn("CDMX: imported cap fitting skipped",error);}
     }
+    let nextTattoo=null;
+    if(localBuffer||useMeshy){
+      try{nextTattoo=prepareUrbanTattoo(model);}
+      catch(error){console.warn("CDMX: optional tattoo skipped",error);}
+    }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
     const walk=clipFor(/^walk$/i)||clipFor(/walk/i),run=clipFor(/^run$/i)||clipFor(/run|jog/i),idle=clipFor(/^idle$/i)||clipFor(/idle|stand|breath/i);
@@ -997,7 +1112,10 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     for(const o of oldCharacterParts)o.visible=false;
     heroModel=holder;heroMixer=mixer;heroProportions=nextProportions;
     heroCap=nextCap;
+    if(heroTattoo)heroTattoo.texture.dispose();
+    heroTattoo=nextTattoo;
     syncCapButton();
+    syncTattooButton();
     applyHeroProportions(heroProportions);
     heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     if(heroProportions)heroState+=" · Anatomía";
@@ -1085,6 +1203,19 @@ capButton.addEventListener("click",()=>{
 });
 root.append(capButton);
 syncCapButton();
+tattooButton=document.createElement("button");
+tattooButton.id="toggle-hero-tattoo";tattooButton.type="button";tattooButton.hidden=true;
+Object.assign(tattooButton.style,{position:"absolute",top:"calc(env(safe-area-inset-top, 0px) + 90px)",right:"calc(env(safe-area-inset-right, 0px) + 12px)",zIndex:"50",padding:"8px 12px",background:"#182331",color:"#fff",border:"1px solid #aab8c9",borderRadius:"10px",font:"600 12px system-ui",touchAction:"manipulation"});
+tattooButton.addEventListener("pointerdown",e=>e.stopPropagation());
+tattooButton.addEventListener("click",()=>{
+  if(!heroTattoo)return;
+  tattooPreference=!tattooPreference;
+  heroTattoo.enabled.value=tattooPreference?1:0;
+  try{localStorage.setItem("cdmx-tattoo",tattooPreference?"1":"0");}catch(error){}
+  syncTattooButton();
+});
+root.append(tattooButton);
+syncTattooButton();
 async function restoreLocalHero(){
   try{
     const saved=await heroStorage("readonly",store=>store.get("hero"));
@@ -1156,7 +1287,7 @@ let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
-  if (lookPointerId!==null || event.target.closest("#joystick, #look, #import-hero, #toggle-hero-cap")) return;
+  if (lookPointerId!==null || event.target.closest("#joystick, #look, #import-hero, #toggle-hero-cap, #toggle-hero-tattoo")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
   lastLookY = event.clientY;
