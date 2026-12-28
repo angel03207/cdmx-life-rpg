@@ -17,21 +17,45 @@ function validate(data){
   if(!ways.some(w=>w.tags?.highway)||!ways.some(w=>w.tags?.building))throw Error("No hay suficientes calles y edificios");
   return ways;
 }
-export async function getGeodata(){
-  const key="cdmx-osm-tepito-v1";
-  try{const raw=localStorage.getItem(key);if(raw){const cached=JSON.parse(raw);if(Date.now()-cached.saved<7*86400000){validate(cached.data);return cached.data;}}}catch(e){}
-  const box=bbox.join(",");
-  const query='[out:json][timeout:25];(way["highway"]('+box+');way["building"]('+box+'););out geom;';
-  // Single small area, user-triggered; no automatic bulk requests.
-  const endpoint="https://overpass.private.coffee/api/interpreter";
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),35000);
-  try{
-    const response=await fetch(endpoint+"?data="+encodeURIComponent(query),{signal:controller.signal});
-    if(!response.ok)throw Error("Servidor de mapas: HTTP "+response.status);
-    const data=await response.json();validate(data);
-    try{localStorage.setItem(key,JSON.stringify({saved:Date.now(),data}));}catch(e){}
-    return data;
-  }finally{clearTimeout(timer);}
+// This is a game map snapshot, not live navigation data; reuse any valid
+// downloaded copy so a public server is not needed on every play session.
+let pendingGeodata=null,sessionGeodata=null;
+export async function getGeodata(onProgress=()=>{}){
+  if(sessionGeodata)return sessionGeodata;
+  if(pendingGeodata)return pendingGeodata;
+  pendingGeodata=(async()=>{
+    const key="cdmx-osm-tepito-v1";
+    try{
+      const raw=localStorage.getItem(key);
+      if(raw){const cached=JSON.parse(raw);validate(cached.data);onProgress("Usando mapa real guardado…");return cached.data;}
+    }catch(e){}
+    const box=bbox.join(",");
+    const query='[out:json][timeout:20];(way["highway"]('+box+');way["building"]('+box+'););out geom;';
+    const endpoints=[
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter"
+    ];
+    const errors=[];
+    for(let i=0;i<endpoints.length;i++){
+      onProgress("Descargando mapa real · servidor "+(i+1)+" de "+endpoints.length+"…");
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+      try{
+        const response=await fetch(endpoints[i]+"?data="+encodeURIComponent(query),{signal:controller.signal});
+        if(!response.ok)throw Error("HTTP "+response.status);
+        const data=await response.json();
+        validate(data);
+        try{localStorage.setItem(key,JSON.stringify({saved:Date.now(),data}));}catch(e){}
+        return data;
+      }catch(e){
+        errors.push(e.name==="AbortError"?"tiempo agotado":String(e.message||e));
+        // Respect service rate limits rather than retrying immediately.
+        if(String(e.message)==="HTTP 429")break;
+      }finally{clearTimeout(timer);}
+    }
+    throw Error("Servidores OSM no disponibles ("+errors.join(" / ")+"). Intenta más tarde.");
+  })();
+  try{sessionGeodata=await pendingGeodata;return sessionGeodata;}
+  finally{pendingGeodata=null;}
 }
 function distanceSq(x,z,a,b){
   const dx=b[0]-a[0],dz=b[1]-a[1],den=dx*dx+dz*dz;

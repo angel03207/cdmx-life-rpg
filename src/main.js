@@ -2,7 +2,7 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
 import { createWorld, landmarks, points, limits, toMaster, sectorAt, MASTER_SIZE, SECTOR_SIZE } from "./world.js?v=1";
-import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=1";
+import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=2";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
@@ -1441,7 +1441,7 @@ osmButton.addEventListener("click",async()=>{
   }
   osmButton.disabled=true;osmStatus.textContent="Descargando calles y huellas de edificios…";
   try{
-    const data=await getGeodata();const next=buildRealTepito(scene,data);
+    const data=await getGeodata(message=>{osmStatus.textContent=message;});const next=buildRealTepito(scene,data);
     returningPosition={x:player.position.x,z:player.position.z};
     realWorld=next;for(const tile of world.loaded.values())tile.group.visible=false;
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
