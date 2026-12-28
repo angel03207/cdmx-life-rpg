@@ -140,7 +140,8 @@ root.addEventListener("pointermove", event => {
   const deltaX = event.clientX - lastLookX;
   const deltaY = event.clientY - lastLookY;
   cameraYaw -= deltaX * 0.006;
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch - deltaY * 0.008, -0.45, 1.05);
+  // Arrastrar el dedo hacia arriba inclina la vista hacia el cielo.
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.008, -1.15, 0.75);
   lastLookX = event.clientX;
   lastLookY = event.clientY;
 });
@@ -177,19 +178,16 @@ function animate() {
   } else {
     status.textContent = "Explorando la ciudad";
   }
+  // Órbita real alrededor del personaje: pitch negativo mira hacia arriba.
+  const target = new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z);
   const horizontalDistance = 8 * Math.cos(cameraPitch);
-  const behind = new THREE.Vector3(
-    Math.sin(cameraYaw) * horizontalDistance,
-    5.2 - 8 * Math.sin(cameraPitch),
-    Math.cos(cameraYaw) * horizontalDistance
+  desiredCamera.set(
+    target.x + Math.sin(cameraYaw) * horizontalDistance,
+    target.y + 8 * Math.sin(cameraPitch),
+    target.z + Math.cos(cameraYaw) * horizontalDistance
   );
-  desiredCamera.copy(player.position).add(new THREE.Vector3(0, 2.2, 0)).add(behind);
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
-  camera.lookAt(
-    player.position.x,
-    player.position.y + 1.2 + Math.tan(cameraPitch) * 8,
-    player.position.z
-  );
+  camera.lookAt(target);
   renderer.render(scene, camera);
 }
 animate();
