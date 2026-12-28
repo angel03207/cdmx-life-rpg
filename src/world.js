@@ -1,4 +1,4 @@
-import { U, buildBarrio, surfaceHeight as localSurface } from "./barrio.js?v=1";
+import { U, buildBarrio, surfaceHeight as localSurface } from "./barrio.js?v=2";
 
 // Master design: 16,000 design studs, 4 x 4 macrosectors, 0.28 m/design stud.
 // These are fictional game coordinates, not geographical survey coordinates.
@@ -56,7 +56,7 @@ export function createWorld(scene){
   const registry=makePlacementRegistry();
   let activeKey="";
   function update(x,z){
-    const wanted=tiles.filter(t=>Math.abs(x-t.x)<=200&&Math.abs(z-t.z)<=200);
+    const wanted=tiles.filter(t=>Math.abs(x-t.x)<=200&&Math.abs(z-t.z)<=175);
     const key=wanted.map(t=>t.id).join(",");
     if(key===activeKey)return;activeKey=key;
     for(const [id,b] of loaded)if(!wanted.some(t=>t.id===id)){release(b.group);loaded.delete(id);}
