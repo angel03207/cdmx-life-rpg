@@ -938,8 +938,9 @@ function prepareUrbanTattoo(model){
     for(let i=0;i<pos.count;i++){
       let w=0;
       for(let j=0;j<4;j++){
-        const b=mesh.skeleton.bones[indices.array[i*indices.itemSize+j]];
-        if(b===elbow||b===wrist|| (b?.parent===elbow&&/twist|roll/i.test(b.name)))w+=weights.array[i*weights.itemSize+j];
+        const component=["getX","getY","getZ","getW"][j];
+        const b=mesh.skeleton.bones[indices[component](i)];
+        if(b===elbow||b===wrist|| (b?.parent===elbow&&/twist|roll/i.test(b.name)))w+=weights[component](i);
       }
       mesh.getVertexPosition(i,world).applyMatrix4(mesh.matrixWorld);
       rel.copy(world).sub(start);
