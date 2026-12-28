@@ -628,6 +628,70 @@ const oldCharacterParts=player.children.slice();
 // Hide skin underneath the old outfit to prevent visible intersections.
 for(const mesh of bodyMeshes)if(mesh.name==="body.torso"||mesh.name.startsWith("body.leg."))mesh.visible=false;
 const heroAssetURL="https://raw.githubusercontent.com/angel03207/cdmx-life-rpg/main/assets/hero-base.glb";
+
+// V7: original urban accessory, fitted to the imported head in rest pose.
+// Coordinates are measured after normalizing the imported character's height.
+function fitBackwardCap(holder, model) {
+  holder.updateMatrixWorld(true);
+  let headBone=null;
+  model.traverse(o=>{
+    if(o.isBone && /(?:^|[:_.])head$/i.test(o.name))headBone=o;
+    else if(o.isBone && !headBone && /head/i.test(o.name) && !/end|top|tip|nub/i.test(o.name))headBone=o;
+  });
+  if(!headBone)throw new Error("No head bone found for cap");
+  const bounds=new THREE.Box3().setFromObject(model);
+  const height=bounds.max.y-bounds.min.y;
+  const top=bounds.max.y;
+  // Use the upper forehead/skull, excluding the ears and shoulders.
+  const skull=new THREE.Box3();
+  const v=new THREE.Vector3();
+  model.traverse(o=>{
+    if(!o.isMesh||!o.geometry?.attributes?.position)return;
+    for(let i=0;i<o.geometry.attributes.position.count;i++){
+      o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld);
+      if(v.y>=top-height*.067 && v.y<=top-height*.025)skull.expandByPoint(v);
+    }
+  });
+  if(skull.isEmpty())throw new Error("Cannot measure skull");
+  const s=skull.getSize(new THREE.Vector3());
+  const c=skull.getCenter(new THREE.Vector3());
+  if(s.x<height*.035||s.x>height*.20||s.z<height*.035||s.z>height*.20)throw new Error("Unexpected head dimensions");
+  const rx=s.x*.57, rz=s.z*.57;
+  const bandY=top-height*.051;
+  const crownHeight=top-bandY+height*.014;
+  const cap=new THREE.Group();
+  cap.name="CDMX.backwardCap.V7";
+  cap.position.set(c.x,bandY,c.z);
+  const fabric=new THREE.MeshStandardMaterial({color:0x172332,roughness:.94});
+  const seam=new THREE.MeshStandardMaterial({color:0x304057,roughness:.94});
+  const clasp=new THREE.MeshStandardMaterial({color:0x9ca4ac,metalness:.55,roughness:.42});
+  function add(geo,mat,x,y,z,sx=1,sy=1,sz=1){
+    const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);
+    m.castShadow=true;m.receiveShadow=true;cap.add(m);return m;
+  }
+  add(new THREE.SphereGeometry(1,32,20,0,Math.PI*2,0,Math.PI/2),fabric,0,0,0,rx,crownHeight,rz);
+  add(new THREE.CylinderGeometry(1,1,1,32),fabric,0,-height*.006,0,rx,height*.015,rz);
+  // Character faces +Z, so visor extends behind the head towards -Z.
+  const visor=add(new THREE.SphereGeometry(1,32,12),fabric,0,-height*.009,-rz*.98,rx*.96,height*.006,rz*1.08);
+  visor.rotation.x=-.08;
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/3;
+    const pts=[];
+    for(let j=0;j<=9;j++){
+      const t=j*Math.PI/18;
+      pts.push(new THREE.Vector3(rx*1.006*Math.cos(a)*Math.cos(t),
+        crownHeight*1.009*Math.sin(t),rz*1.006*Math.sin(a)*Math.cos(t)));
+    }
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),14,height*.00085,5,false),seam,0,0,0);
+  }
+  add(new THREE.SphereGeometry(height*.0045,12,8),fabric,0,crownHeight,0);
+  add(new THREE.BoxGeometry(rx*.87,height*.012,height*.008),seam,0,-height*.005,rz*.99);
+  add(new THREE.BoxGeometry(rx*.18,height*.014,height*.010),clasp,rx*.22,-height*.005,rz*1.02);
+  holder.add(cap);holder.updateMatrixWorld(true);
+  headBone.attach(cap); // Retain world placement while inheriting head animation.
+  return cap;
+}
+
 async function loadHeroModel(){
   try {
     const {GLTFLoader}=await import("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js");
@@ -650,6 +714,8 @@ async function loadHeroModel(){
     const center=box.getCenter(new THREE.Vector3());
     model.position.add(new THREE.Vector3(-center.x*scale,-box.min.y*scale,-center.z*scale));
     holder.add(model);
+    let capReady=false;
+    try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
     const walk=clipFor(/walk/i),run=clipFor(/run|jog/i),idle=clipFor(/idle|stand|breath/i);
@@ -671,7 +737,7 @@ async function loadHeroModel(){
     heroActions.idle.play();heroCurrent=heroActions.idle;
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
-    heroModel=holder;heroMixer=mixer;heroState="Modelo 3D V6 activo";
+    heroModel=holder;heroMixer=mixer;heroState=capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
   }catch(error){heroState="Error V6: "+String(error.message||error).slice(0,100);console.warn("CDMX V6: keeping safe fallback",error);}
 }
