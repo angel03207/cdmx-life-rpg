@@ -42,11 +42,12 @@ export function tracks(world,driving){
 function crowdGeometry(g){
   const {position:p,uv}=g.attributes;
   if(p.count<50000)return g;
-  const ids=new Uint32Array(p.count),source=[],cells=new Map(),indices=[];
+  const ids=new Uint32Array(p.count),source=[],cells=new Map(),indices=[],welded=new Map(),corners=[];
   for(let i=0;i<p.count;i++){
     const cell=(Math.round(p.getX(i)*50)+64)*32768+Math.round(p.getY(i)*50)*256+Math.round(p.getZ(i)*50);
+    if(!welded.has(cell))welded.set(cell,i);
     const key=(cell*128+Math.round(uv.getX(i)*75))*128+Math.round(uv.getY(i)*75);
-    if(!cells.has(key)){cells.set(key,source.length);source.push(i);}
+    if(!cells.has(key)){cells.set(key,source.length);source.push(i);corners.push(welded.get(cell));}
     ids[i]=cells.get(key);
   }
   const geo=new T.BufferGeometry();
@@ -54,13 +55,15 @@ function crowdGeometry(g){
     const n=attr.itemSize,array=new attr.array.constructor(source.length*n);
     const stride=attr.isInterleavedBufferAttribute?attr.data.stride:n;
     const offset=attr.isInterleavedBufferAttribute?attr.offset:0;
-    source.forEach((i,j)=>{for(let k=0;k<n;k++)array[j*n+k]=attr.array[i*stride+offset+k];});
+    // Separate UVs at texture seams but keep the joint indices, weights and positions identical.
+    const samples=name==="uv"?source:corners;
+    samples.forEach((i,j)=>{for(let k=0;k<n;k++)array[j*n+k]=attr.array[i*stride+offset+k];});
     geo.setAttribute(name,new T.BufferAttribute(array,n,attr.normalized));
   }
   const ix=g.index?.array;
   for(let i=0;i<(ix?.length||p.count);i+=3){
     const a=ids[ix?ix[i]:i],b=ids[ix?ix[i+1]:i+1],c=ids[ix?ix[i+2]:i+2];
-    if(a!==b&&b!==c&&a!==c)indices.push(a,b,c);
+    if(corners[a]!==corners[b]&&corners[b]!==corners[c]&&corners[a]!==corners[c])indices.push(a,b,c);
   }
   geo.setIndex(indices);return geo;
 }
@@ -80,7 +83,7 @@ export function makePeople(holder,clip,shadow){
       o.geometry=geometries.get(src.geometry);
       o.boundingSphere=new T.Sphere(new T.Vector3(0,.9,0),2);
       o.frustumCulled=false;
-      const mat=new T.MeshStandardMaterial({map:src.material.map,roughness:.91});
+      const mat=new T.MeshStandardMaterial({map:src.material.map,roughness:.91,side:T.DoubleSide});
       mat.onBeforeCompile=shader=>{
         shader.uniforms.shirt={value:new T.Color(color)};
         shader.vertexShader='varying vec3 rest;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrest=position;');

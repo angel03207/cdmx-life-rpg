@@ -1,4 +1,4 @@
-import {makePeople,streetLife} from "./vida.js?v=17";
+import {makePeople,streetLife} from "./vida.js?v=18";
 let residents=[];
 function populate(w){
   if(w!==realWorld)return;
