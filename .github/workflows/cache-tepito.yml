@@ -1,0 +1,31 @@
+name: Cache Tepito map
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/cache-tepito.yml'
+      - 'scripts/cache_tepito.py'
+permissions:
+  contents: write
+concurrency:
+  group: tepito-map-cache
+  cancel-in-progress: false
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and validate OSM snapshot
+        run: python3 scripts/cache_tepito.py
+      - name: Store map in repository
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/tepito-osm.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Cache real Tepito OSM map'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

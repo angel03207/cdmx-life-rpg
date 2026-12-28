@@ -29,6 +29,22 @@ export async function getGeodata(onProgress=()=>{}){
       const raw=localStorage.getItem(key);
       if(raw){const cached=JSON.parse(raw);validate(cached.data);onProgress("Usando mapa real guardado…");return cached.data;}
     }catch(e){}
+    // Prefer the immutable project snapshot before contacting map servers.
+    const snapshots=[
+      new URL("../assets/tepito-osm.json",import.meta.url).href,
+      "https://raw.githubusercontent.com/angel03207/cdmx-life-rpg/main/assets/tepito-osm.json"
+    ];
+    for(const url of snapshots){
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);
+      try{
+        onProgress("Buscando plano de Tepito guardado en el juego…");
+        const response=await fetch(url,{signal:controller.signal});
+        if(!response.ok)continue;
+        const data=await response.json();validate(data);
+        try{localStorage.setItem(key,JSON.stringify({saved:Date.now(),data}));}catch(e){}
+        return data;
+      }catch(e){}finally{clearTimeout(timer);}
+    }
     const box=bbox.join(",");
     const query='[out:json][timeout:20];(way["highway"]('+box+');way["building"]('+box+'););out geom;';
     const endpoints=[
