@@ -219,10 +219,11 @@ const denimDark = new THREE.MeshStandardMaterial({color:0x647781, roughness:0.98
 const denimThread = new THREE.MeshStandardMaterial({color:0xb5bec0, roughness:1});
 const soleMat = new THREE.MeshStandardMaterial({color:0xd6d4cc, roughness:0.92});
 // Jeans and articulated legs.
-const leftLeg = new THREE.Group(); leftLeg.position.set(-0.2, 1.02, 0); player.add(leftLeg);
-const rightLeg = new THREE.Group(); rightLeg.position.set(0.2, 1.02, 0); player.add(rightLeg);
+const leftLeg = new THREE.Group(); leftLeg.position.set(-0.17, 1.22, 0); player.add(leftLeg);
+const rightLeg = new THREE.Group(); rightLeg.position.set(0.17, 1.22, 0); player.add(rightLeg);
 for (const [parent, side] of [[leftLeg,-1],[rightLeg,1]]) {
-  const x = side * 0.035;
+  parent.scale.set(0.91,1.20,0.95);
+  const x = side * 0.018;
   profilePart([[0,-0.84],[0.135,-0.84],[0.15,-0.80],[0.139,-0.75],[0.155,-0.69],[0.148,-0.64],[0.16,-0.52],[0.155,-0.40],[0.18,-0.16],[0.19,0.04],[0,0.09]],0.83,pantsMat,x,0,0,parent);
   ovalPart(0.018,0.21,0.021,denimDark,x+side*0.13,-0.27,-0.015,parent);
   ovalPart(0.018,0.16,0.021,denimDark,x+side*0.10,-0.64,-0.015,parent);
@@ -239,10 +240,10 @@ for (const [parent, side] of [[leftLeg,-1],[rightLeg,1]]) {
   }
 }
 // Waist, belt and fitted white T-shirt.
-characterPart(new THREE.CylinderGeometry(0.29, 0.31, 0.22, 12), pantsMat, 0, 1.02, 0);
-characterPart(new THREE.BoxGeometry(0.58, 0.055, 0.07), darkMat, 0, 1.13, 0.28);
+characterPart(new THREE.CylinderGeometry(0.265, 0.285, 0.24, 24), pantsMat, 0, 1.02, 0);
+characterPart(new THREE.BoxGeometry(0.52, 0.045, 0.045), darkMat, 0, 1.13, 0.28);
 characterPart(new THREE.BoxGeometry(0.09, 0.07, 0.035), silverMat, 0, 1.13, 0.32);
-profilePart([[0,1.08],[0.28,1.08],[0.31,1.14],[0.29,1.34],[0.34,1.58],[0.42,1.77],[0.39,1.85],[0.23,1.93],[0.135,1.96],[0,1.96]],0.58,shirtMat,0,0,0);
+profilePart([[0,1.08],[0.265,1.08],[0.28,1.13],[0.265,1.30],[0.285,1.46],[0.33,1.65],[0.365,1.76],[0.34,1.83],[0.23,1.91],[0.125,1.96],[0,1.96]],0.65,shirtMat,0,0,0);
 characterPart(new THREE.CylinderGeometry(0.125, 0.13, 0.19, 24), tattooMat, 0, 2.0, 0);
 // Mangas cortas blancas para que la camiseta tenga silueta de playera real.
 // Sleeves are attached to the animated arm pivots below.
@@ -252,15 +253,22 @@ const collar = characterPart(new THREE.TorusGeometry(0.135,0.018,6,20),collarMat
 collar.rotation.x=Math.PI/2;
 
 // Shoulder pivots let the arms swing naturally while walking.
-const leftArm = new THREE.Group(); leftArm.position.set(-0.42, 1.78, 0); player.add(leftArm);
-const rightArm = new THREE.Group(); rightArm.position.set(0.42, 1.78, 0); player.add(rightArm);
+const leftArm = new THREE.Group(); leftArm.position.set(-0.34, 1.78, 0); player.add(leftArm);
+const rightArm = new THREE.Group(); rightArm.position.set(0.34, 1.78, 0); player.add(rightArm);
 for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
-  const sleeve = ovalPart(0.17,0.20,0.155,shirtMat,side*0.025,-0.085,0,arm);
-  sleeve.rotation.z=side*0.19;
+  arm.rotation.z=side*0.09;
+  const sleeve = profilePart([[0,-0.245],[0.122,-0.245],[0.136,-0.205],[0.145,-0.12],[0.14,-0.035],[0.105,0.035],[0,0.065]],0.95,shirtMat,side*0.025,0,0,arm);
+  sleeve.rotation.z=side*0.12;
   const armMaterial=side===1?tattooMat:skinMat;
-  profilePart([[0,-0.61],[0.068,-0.61],[0.082,-0.55],[0.101,-0.42],[0.106,-0.34],[0.124,-0.20],[0.128,-0.13],[0,-0.10]],0.90,armMaterial,side*0.075,0,0.025,arm);
-  ovalPart(0.079,0.12,0.062,skinMat,side*0.12,-0.69,0.055,arm);
-  ovalPart(0.035,0.07,0.037,skinMat,side*0.055,-0.655,0.087,arm);
+  profilePart([[0,-0.72],[0.052,-0.72],[0.066,-0.66],[0.086,-0.54],[0.094,-0.45],[0.080,-0.40],[0.105,-0.32],[0.115,-0.22],[0.111,-0.15],[0,-0.12]],0.87,armMaterial,side*0.065,0,0.015,arm);
+  const hx=side*0.065;
+  ovalPart(0.061,0.079,0.043,skinMat,hx,-0.758,0.022,arm);
+  for(let i=0;i<4;i++){
+    const finger=ovalPart(0.015,0.048-(Math.abs(i-1.5)*0.006),0.019,skinMat,hx+(i-1.5)*0.028,-0.821,0.026,arm);
+    finger.rotation.x=-0.19;
+  }
+  const thumb=ovalPart(0.021,0.052,0.025,skinMat,hx-side*0.062,-0.765,0.035,arm);
+  thumb.rotation.z=-side*0.40;
   // Tattoo ink is painted on the skin texture, not floating geometry.
 }
 // Bolsillos y costuras de mezclilla.
@@ -270,29 +278,44 @@ characterPart(new THREE.SphereGeometry(0.016,10,8),silverMat,0,1.085,0.303);
 
 // Head and facial features.
 const head = new THREE.Group(); head.position.set(0, 2.28, 0); player.add(head);
-ovalPart(0.235,0.30,0.225,skinMat,0,0,0.015,head);
-ovalPart(0.184,0.13,0.19,skinMat,0,-0.15,0.045,head);
+// Continuous jaw, cheek and skull silhouette rather than stacked spheres.
+head.scale.set(0.85,0.88,0.88);
+const face = profilePart([[0,-0.284],[0.075,-0.28],[0.128,-0.253],[0.17,-0.205],[0.198,-0.132],[0.218,-0.035],[0.224,0.065],[0.221,0.145],[0.205,0.225],[0.153,0.274],[0.075,0.294],[0,0.30]],0.93,skinMat,0,0,0.018,head);
+const innerEarMat = new THREE.MeshStandardMaterial({color:0x8b5038,roughness:0.95});
+const lipMat = new THREE.MeshStandardMaterial({color:0x8b4c3e,roughness:0.88});
+const irisMat = new THREE.MeshStandardMaterial({color:0x503526,roughness:0.6});
 for(const side of [-1,1]) {
-  ovalPart(0.049,0.079,0.046,skinMat,side*0.229,-0.025,0.015,head);
+  ovalPart(0.043,0.072,0.034,skinMat,side*0.215,-0.025,0.025,head);
+  ovalPart(0.020,0.042,0.014,innerEarMat,side*0.229,-0.025,0.052,head);
 }
 const eyeWhite = new THREE.MeshStandardMaterial({color:0xe5d8c7,roughness:0.7});
-ovalPart(0.039,0.05,0.053,skinMat,0,-0.052,0.231,head);
-for (const x of [-0.105,0.105]) {
-  ovalPart(0.056,0.021,0.019,eyeWhite,x,0.025,0.218,head);
-  ovalPart(0.019,0.022,0.01,eyeMat,x,0.025,0.237,head);
+ovalPart(0.031,0.033,0.041,skinMat,0,-0.059,0.224,head);
+for (const side of [-1,1]) {
+  const x=side*0.087;
+  const socket=ovalPart(0.048,0.023,0.014,innerEarMat,x,0.033,0.208,head);
+  socket.rotation.y=side*0.26;
+  const white=ovalPart(0.043,0.014,0.012,eyeWhite,x,0.032,0.216,head);
+  white.rotation.y=side*0.26;
+  ovalPart(0.016,0.014,0.008,irisMat,x,0.032,0.227,head);
+  ovalPart(0.008,0.011,0.004,eyeMat,x,0.032,0.234,head);
+  ovalPart(0.0035,0.0035,0.002,eyeWhite,x-0.004,0.037,0.238,head);
+  ovalPart(0.020,0.013,0.027,skinMat,side*0.027,-0.069,0.224,head);
 }
-ovalPart(0.066,0.011,0.014,darkMat,0,-0.128,0.241,head);
+ovalPart(0.048,0.010,0.013,lipMat,0,-0.137,0.202,head);
+ovalPart(0.047,0.004,0.014,darkMat,0,-0.143,0.205,head);
+ovalPart(0.042,0.009,0.015,lipMat,0,-0.151,0.201,head);
 // Cejas, nariz y boca para definir mejor la expresión.
-for(const x of [-0.105,0.105]) {
-  const brow = ovalPart(0.059,0.014,0.017,darkMat,x,0.075,0.216,head);
+for(const x of [-0.087,0.087]) {
+  const brow = ovalPart(0.047,0.008,0.012,darkMat,x,0.073,0.209,head);
   brow.rotation.z=x>0?0.12:-0.12;
+  brow.rotation.y=x>0?0.25:-0.25;
 }
-ovalPart(0.028,0.063,0.032,skinMat,0,-0.012,0.23,head);
+ovalPart(0.022,0.053,0.026,skinMat,0,-0.013,0.221,head);
 
 // Facial finishing: subtle cheek shading, ears and a small chin beard.
 // Clean-shaven face to match the approved reference.
-for (const x of [-0.25,0.25]) {
-  characterPart(new THREE.SphereGeometry(0.022,8,6), silverMat, x, -0.015, 0.045, head);
+for (const x of [-0.23,0.23]) {
+  characterPart(new THREE.SphereGeometry(0.015,12,8), silverMat, x, -0.062, 0.049, head);
 }
 // Fine shirt hem and side seams add definition without changing the approved outfit.
 // Fabric seams are represented in the material instead of protruding bars.
@@ -300,21 +323,22 @@ for (const x of [-0.25,0.25]) {
 const hair = characterPart(new THREE.SphereGeometry(1,20,12,0,Math.PI*2,0,Math.PI/2),darkMat,0,0.09,-0.025,head);
 hair.scale.set(0.239,0.22,0.228);
 characterPart(new THREE.BoxGeometry(0.32,0.09,0.16), darkMat, 0, -0.12, -0.17, head);
-// Cap worn forward, as in the approved reference image.
+// Gorra hacia atrás, con correa y visera posterior.
 const capBand=characterPart(new THREE.CylinderGeometry(0.244,0.254,0.105,24),capMat,0,0.198,-0.015,head);
 capBand.scale.z=0.96;
 const crown=characterPart(new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,Math.PI/2),capMat,0,0.23,-0.015,head);
 crown.scale.set(0.245,0.14,0.24);
-const brim=ovalPart(0.20,0.022,0.19,capMat,0,0.169,0.275,head);
-brim.rotation.x=0.08;
-characterPart(new THREE.BoxGeometry(0.15,0.035,0.026),darkMat,0,0.18,-0.252,head);
+const brim=ovalPart(0.20,0.022,0.19,capMat,0,0.169,-0.265,head);
+brim.rotation.x=-0.08;
+characterPart(new THREE.BoxGeometry(0.15,0.035,0.026),darkMat,0,0.18,0.239,head);
 const capLogo=characterTexture(128,(g,n)=>{
   g.clearRect(0,0,n,n);g.fillStyle="#e4e1d6";g.font="bold 78px Georgia";
   g.textAlign="center";g.textBaseline="middle";g.fillText("C",n/2,n/2+5);
 });
 const capLogoMat=new THREE.MeshBasicMaterial({map:capLogo,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
-characterPart(new THREE.PlaneGeometry(0.092,0.092),capLogoMat,0,0.245,0.231,head);
-characterPart(new THREE.SphereGeometry(0.025,8,6), silverMat, 0, 0.365, 0.015, head);
+const logo=characterPart(new THREE.PlaneGeometry(0.075,0.075),capLogoMat,0,0.245,-0.248,head);
+logo.rotation.y=Math.PI;
+characterPart(new THREE.SphereGeometry(0.013,12,8), capMat, 0, 0.365, -0.015, head);
 // Plain shirt, no floating emblem.
 
 // Chain and cross pendant.
@@ -331,6 +355,8 @@ for(const side of [-1,1]) {
   stitch.rotation.z=side*0.12;
 }
 const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.83,-0.219);
+// Raise the upper body to match the longer legs without touching movement controls.
+for(const part of player.children){if(part!==leftLeg && part!==rightLeg)part.position.y+=0.20;}
 player.position.set(0,0.12,5);
 scene.add(player);
 let walkTime = 0;
@@ -441,7 +467,7 @@ function animate() {
     status.textContent = "Explorando la ciudad";
   }
   // Órbita de tercera persona: pitch negativo permite elevar la mirada hacia el cielo.
-  const target = new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z);
+  const target = new THREE.Vector3(player.position.x, player.position.y + 1.35, player.position.z);
   const horizontalDistance = 6.2 * Math.cos(cameraPitch);
   desiredCamera.set(
     target.x + Math.sin(cameraYaw) * horizontalDistance,
