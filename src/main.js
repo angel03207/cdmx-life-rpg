@@ -261,8 +261,8 @@ root.addEventListener("pointermove", event => {
   const deltaX = event.clientX - lastLookX;
   const deltaY = event.clientY - lastLookY;
   cameraYaw -= deltaX * 0.006;
-  // Arrastrar el dedo hacia arriba inclina la vista hacia el cielo.
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch - deltaY * 0.008, -0.25, 1.25);
+  // Arrastrar el dedo hacia arriba baja la cámara detrás del personaje y permite mirar al cielo.
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.008, -1.0, 1.2);
   lastLookX = event.clientX;
   lastLookY = event.clientY;
 });
@@ -309,7 +309,7 @@ function animate() {
     rightArm.rotation.x *= 0.78;
     status.textContent = "Explorando la ciudad";
   }
-  // Órbita real alrededor del personaje: pitch negativo mira hacia arriba.
+  // Órbita de tercera persona: pitch negativo permite elevar la mirada hacia el cielo.
   const target = new THREE.Vector3(player.position.x, player.position.y + 1.2, player.position.z);
   const horizontalDistance = 6.2 * Math.cos(cameraPitch);
   desiredCamera.set(
