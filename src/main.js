@@ -13,7 +13,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(root.clientWidth, root.clientHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 root.prepend(renderer.domElement);
@@ -23,6 +23,8 @@ scene.add(new THREE.HemisphereLight(0xe3f2ff, 0x82766c, 1.65));
 const fillLight = new THREE.DirectionalLight(0xc1dcff, .55);
 fillLight.position.set(12, 9, -16);
 scene.add(fillLight);
+const rimLight=new THREE.DirectionalLight(0xdce9ff,.30);
+rimLight.position.set(8,6,-12);scene.add(rimLight);
 const sun = new THREE.DirectionalLight(0xffe7c5, 2.35);
 sun.position.set(-25, 40, 20);
 sun.castShadow = true;
@@ -632,6 +634,61 @@ scene.add(player);
 // V6: imported rigged mesh. Keep the procedural character as a safe fallback.
 let heroMixer=null, heroActions={}, heroModel=null;
 let heroWeights={idle:1,walk:0,run:0};
+const jump={height:0,velocity:0,airborne:false,landing:0,buffer:0,elapsed:0};
+const JUMP_SPEED=5.4, GRAVITY=16.5, JUMP_DURATION=2*JUMP_SPEED/GRAVITY;
+let heroJumpRig=[], heroJumpPoseWeight=0;
+const jumpAxis=new THREE.Vector3(), jumpWorldQ=new THREE.Quaternion(), jumpOffset=new THREE.Quaternion(), lateral=new THREE.Vector3();
+function requestJump(){jump.buffer=.14;}
+function stepJump(dt){
+  jump.landing=Math.max(0,jump.landing-dt);
+  if(jump.buffer>0&&!jump.airborne&&jump.landing<.055){
+    jump.airborne=true;jump.velocity=JUMP_SPEED;jump.elapsed=0;jump.buffer=0;jump.landing=0;
+  }
+  jump.buffer=Math.max(0,jump.buffer-dt);
+  if(!jump.airborne)return;
+  jump.elapsed+=dt;
+  jump.height+=jump.velocity*dt-.5*GRAVITY*dt*dt;
+  jump.velocity-=GRAVITY*dt;
+  if(jump.height<=0&&jump.velocity<0){jump.height=0;jump.velocity=0;jump.airborne=false;jump.landing=.18;}
+}
+// Recognize common humanoid bone names without modifying the saved GLB.
+function prepareJumpRig(model){
+  const out=[];
+  model.traverse(bone=>{
+    if(!bone.isBone||!bone.parent)return;
+    const n=bone.name.toLowerCase().replace(/[^a-z0-9]/g,"");
+    if(/end|tip|nub|twist|finger|toe|foot|hand/.test(n))return;
+    const side=/left|^l(?:upper|lower|thigh|shin|calf|hip|leg|arm)|(?:thigh|shin|calf|hip|leg|arm|knee|elbow|shoulder)l$/.test(n)?-1:/right|^r(?:upper|lower|thigh|shin|calf|hip|leg|arm)|(?:thigh|shin|calf|hip|leg|arm|knee|elbow|shoulder)r$/.test(n)?1:0;
+    if(!side)return;
+    let kind=null;
+    if(/upleg|upperleg|thigh|hip/.test(n))kind="thigh";
+    else if(/lowerleg|shin|calf|knee|leg/.test(n))kind="knee";
+    else if(/forearm|lowerarm|elbow/.test(n))kind="elbow";
+    else if(/upperarm|arm/.test(n)&&!/shoulder/.test(n))kind="arm";
+    if(kind)out.push({bone,kind,base:new THREE.Quaternion(),applied:false});
+  });
+  return out;
+}
+function restoreJumpRig(){
+  for(const p of heroJumpRig)if(p.applied){p.bone.quaternion.copy(p.base);p.applied=false;}
+}
+function applyJumpRig(delta){
+  const t=THREE.MathUtils.clamp(jump.elapsed/JUMP_DURATION,0,1);
+  const lift=jump.airborne?Math.sin(Math.PI*t):0;
+  const land=jump.landing>0?Math.sin(Math.PI*(1-jump.landing/.18))*.65:0;
+  heroJumpPoseWeight=THREE.MathUtils.lerp(heroJumpPoseWeight,Math.max(lift,land),1-Math.exp(-20*delta));
+  if(heroJumpPoseWeight<.002)return;
+  player.getWorldQuaternion(jumpWorldQ);
+  lateral.set(1,0,0).applyQuaternion(jumpWorldQ);
+  for(const p of heroJumpRig){
+    const angle=({thigh:-.43,knee:.79,arm:-.35,elbow:-.36})[p.kind]*heroJumpPoseWeight;
+    p.base.copy(p.bone.quaternion);p.applied=true;
+    p.bone.parent.getWorldQuaternion(jumpWorldQ).invert();
+    jumpAxis.copy(lateral).applyQuaternion(jumpWorldQ).normalize();
+    jumpOffset.setFromAxisAngle(jumpAxis,angle);
+    p.bone.quaternion.premultiply(jumpOffset).normalize();
+  }
+}
 let heroProportions=null;
 let heroCap=null;
 let capPreference=new URLSearchParams(location.search).get("gorra")==="1";
@@ -757,7 +814,7 @@ function polishImportedHero(model){
       }
       const result=original.slice();
       // Adjacent normals differing by more than 45 degrees stay distinct.
-      const cutoff=Math.cos(Math.PI/4);
+      const cutoff=Math.cos(Math.PI*52/180);
       const base=new THREE.Vector3(), neighbor=new THREE.Vector3(), sum=new THREE.Vector3();
       for(const ids of buckets.values()){
         if(ids.length<2 || ids.length>32)continue;
@@ -778,10 +835,12 @@ function polishImportedHero(model){
     }
     mesh.geometry=cache.get(geometry);
     const polishMaterial=material=>{
-      if(!material || !material.flatShading)return material;
+      if(!material || !material.isMeshStandardMaterial)return material;
       if(!materialCache.has(material)){
         const copy=material.clone();
         copy.flatShading=false;
+        if(copy.map)copy.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        copy.roughness=THREE.MathUtils.clamp(copy.roughness,.46,1);
         copy.needsUpdate=true;
         materialCache.set(material,copy);
       }
@@ -1091,14 +1150,26 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
       return copy;
     };
     const idleClip=idle?inPlace(idle):inPlace(walk);
+    const jumpSource=clipFor(/^jump$/i)||clipFor(/jump|leap/i);
+    const jumpClip=jumpSource?inPlace(jumpSource):null;
+    if(jumpClip){
+      for(const track of jumpClip.tracks){
+        if(/(?:hips|pelvis|root).*\.position$/i.test(track.name)&&track.getValueSize()===3){
+          const y=track.values[1];for(let i=1;i<track.values.length;i+=3)track.values[i]=y;
+        }
+      }
+    }
+    const nextJumpRig=prepareJumpRig(model);
     heroActions={idle:mixer.clipAction(idleClip),walk:mixer.clipAction(inPlace(walk)),run:mixer.clipAction(inPlace(run))};
+    if(jumpClip)heroActions.jump=mixer.clipAction(jumpClip);
     // Keep all three clips active. Blend by actual movement speed instead of
     // restarting an animation each time the joystick crosses a threshold.
-    heroWeights={idle:1,walk:0,run:0};
+    heroWeights={idle:1,walk:0,run:0,jump:0};
     for(const [name,action] of Object.entries(heroActions)){
-      action.setLoop(THREE.LoopRepeat,Infinity);
+      action.setLoop(name==="jump"?THREE.LoopOnce:THREE.LoopRepeat,name==="jump"?1:Infinity);
       action.setEffectiveWeight(heroWeights[name]);
       action.play();
+      if(name==="jump"){action.clampWhenFinished=true;action.paused=true;}
     }
     if(!idle){heroActions.idle.time=idleClip.duration*.24;heroActions.idle.paused=true;}
     if(heroMixer){
@@ -1112,6 +1183,7 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
     heroModel=holder;heroMixer=mixer;heroProportions=nextProportions;
+    heroJumpRig=nextJumpRig;heroJumpPoseWeight=0;
     heroCap=nextCap;
     if(heroTattoo)heroTattoo.texture.dispose();
     heroTattoo=nextTattoo;
@@ -1136,13 +1208,21 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
 function updateHeroAnimation(delta, movementSpeed){
   if(!heroMixer)return;
   // Actual horizontal speed keeps legs moving through acceleration and braking.
-  const moving=THREE.MathUtils.smoothstep(movementSpeed,.06,.65);
-  const running=THREE.MathUtils.smoothstep(movementSpeed,2.35,3.65);
-  const targets={idle:1-moving,walk:moving*(1-running),run:moving*running};
-  const alpha=1-Math.exp(-12*delta);
-  for(const name of ["idle","walk","run"]){
+  restoreJumpRig();
+  const moving=THREE.MathUtils.smoothstep(movementSpeed,.045,.48);
+  const running=THREE.MathUtils.smoothstep(movementSpeed,2.25,3.85);
+  const airWeight=jump.airborne?1:0;
+  const jumpWeight=heroActions.jump?airWeight:0;
+  const motion=moving*(1-airWeight*.82);
+  const targets={idle:(1-motion)*(1-jumpWeight),walk:motion*(1-running)*(1-jumpWeight),run:motion*running*(1-jumpWeight),jump:jumpWeight};
+  const alpha=1-Math.exp(-(jump.airborne?18:10)*delta);
+  for(const name of Object.keys(heroActions)){
     heroWeights[name]=THREE.MathUtils.lerp(heroWeights[name],targets[name],alpha);
     heroActions[name].setEffectiveWeight(heroWeights[name]);
+  }
+  if(heroActions.jump){
+    const t=THREE.MathUtils.clamp(jump.elapsed/JUMP_DURATION,0,1);
+    heroActions.jump.time=t*heroActions.jump.getClip().duration*.999;
   }
   const walk=heroActions.walk, run=heroActions.run;
   const walkDuration=walk.getClip().duration, runDuration=run.getClip().duration;
@@ -1161,6 +1241,7 @@ function updateHeroAnimation(delta, movementSpeed){
   // once per frame so the adjustment cannot accumulate over time.
   if(heroProportions)heroProportions.bone.scale.copy(heroProportions.restScale);
   heroMixer.update(delta);
+  if(!heroActions.jump)applyJumpRig(delta);
   if(heroProportions){
     // Preserve any scale track authored in the original clip.
     heroProportions.bone.scale.multiplyScalar(heroProportions.factor);
@@ -1248,6 +1329,16 @@ let idleTime = 0;
 const joystick = document.querySelector("#joystick");
 const stick = document.querySelector("#stick");
 const lookButton = document.querySelector("#look");
+const jumpButton=document.createElement("button");
+jumpButton.id="jump";jumpButton.type="button";jumpButton.textContent="Saltar";
+jumpButton.setAttribute("aria-label","Saltar");
+Object.assign(jumpButton.style,{position:"absolute",right:"max(24px, calc(env(safe-area-inset-right) + 14px))",bottom:"66px",width:"64px",height:"64px",border:"1px solid #ffffffaa",borderRadius:"50%",color:"white",background:"#101820bb",font:"700 12px system-ui",pointerEvents:"auto",touchAction:"none"});
+document.querySelector("#controls").append(jumpButton);
+jumpButton.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();requestJump();});
+jumpButton.addEventListener("click",e=>{if(e.detail===0)requestJump();});
+addEventListener("keydown",e=>{if(e.code==="Space"&&!e.repeat&&e.target?.tagName!=="BUTTON"){e.preventDefault();requestJump();}});
+const hint=document.querySelector("#hint");if(hint)hint.textContent="Joystick: caminar/correr · Arrastra: mirar · Saltar";
+const hud=document.querySelector("#hud");if(hud)hud.style.maxWidth="calc(100% - 154px)";
 const status = document.querySelector("#status");
 let moveX = 0, moveY = 0, pointerId = null;
 let cameraYaw = Math.PI;
@@ -1288,7 +1379,7 @@ let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
-  if (lookPointerId!==null || event.target.closest("#joystick, #look, #import-hero, #toggle-hero-cap, #toggle-hero-tattoo")) return;
+  if (lookPointerId!==null || event.target.closest("#joystick, #look, #jump, #import-hero, #toggle-hero-cap, #toggle-hero-tattoo")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
   lastLookY = event.clientY;
@@ -1322,29 +1413,36 @@ function animate() {
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.04);
   idleTime+=delta;
+  stepJump(delta);
   const len=Math.hypot(moveX,moveY);
   const strength=THREE.MathUtils.clamp((len-.10)/.90,0,1);
   const run=THREE.MathUtils.smoothstep(strength,.70,1);
   const goal=strength*(2.7+run*2.0);
   const ease=1-Math.exp(-12*delta);
-  speed=THREE.MathUtils.lerp(speed,goal,ease);
+  const movementEase=1-Math.exp(-(jump.airborne?3.8:strength>0?8.5:13)*delta);
   if(strength>0){
     direction.set(Math.cos(cameraYaw)*moveX+Math.sin(cameraYaw)*moveY,0,-Math.sin(cameraYaw)*moveX+Math.cos(cameraYaw)*moveY).normalize();
     const wanted=Math.atan2(direction.x,direction.z);
     const turn=Math.atan2(Math.sin(wanted-player.rotation.y),Math.cos(wanted-player.rotation.y));
-    player.rotation.y+=turn*(1-Math.exp(-14*delta));
-    velocity.lerp(direction.multiplyScalar(goal),ease);
-  }else velocity.multiplyScalar(Math.exp(-14*delta));
+    player.rotation.y+=turn*(1-Math.exp(-(jump.airborne?5:11)*delta));
+    velocity.lerp(direction.multiplyScalar(goal),movementEase);
+  }else velocity.multiplyScalar(Math.exp(-(jump.airborne?1.0:13)*delta));
+  if(!jump.airborne&&strength===0&&velocity.lengthSq()<.0016)velocity.set(0,0,0);
   player.position.addScaledVector(velocity,delta);
   player.position.x=THREE.MathUtils.clamp(player.position.x,-92,92);
   player.position.z=THREE.MathUtils.clamp(player.position.z,-92,92);
+  if(Math.abs(player.position.x)>=92&&Math.sign(velocity.x)===Math.sign(player.position.x))velocity.x=0;
+  if(Math.abs(player.position.z)>=92&&Math.sign(velocity.z)===Math.sign(player.position.z))velocity.z=0;
+  speed=velocity.length();
   gait=THREE.MathUtils.lerp(gait,Math.min(speed/1.5,1),ease);
   walkTime+=delta*(5.8+3.3*run)*gait;
   for(let i=0;i<2;i++){
     const phase=walkTime+i*Math.PI;
     const swing=Math.sin(phase);
-    const hip=-swing*(.32+.30*run)*gait;
-    const knee=Math.max(0,Math.cos(phase))*(.60+.55*run)*gait;
+    const tuck=jump.airborne?Math.sin(Math.PI*THREE.MathUtils.clamp(jump.elapsed/JUMP_DURATION,0,1)):0;
+    const landing=jump.landing>0?Math.sin(Math.PI*(1-jump.landing/.18)):0;
+    const hip=THREE.MathUtils.lerp(-swing*(.32+.30*run)*gait,-.45,tuck)-.16*landing;
+    const knee=THREE.MathUtils.lerp(Math.max(0,Math.cos(phase))*(.60+.55*run)*gait,.85,tuck)+.28*landing;
     const leg=i===0?leftLeg:rightLeg, arm=i===0?leftArm:rightArm;
     leg.rotation.x=THREE.MathUtils.lerp(leg.rotation.x,hip,ease);
     knees[i].rotation.x=THREE.MathUtils.lerp(knees[i].rotation.x,knee,ease);
@@ -1353,8 +1451,9 @@ function animate() {
     arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  player.position.y=heroMixer ? .12 : .12+(1-Math.cos(walkTime*2))*.013*gait;
-  updateHeroAnimation(delta,velocity.length());
+  player.position.y=.12+jump.height+(heroMixer?0:(1-Math.cos(walkTime*2))*.013*gait);
+  updateHeroAnimation(delta,speed);
+  jumpButton.style.opacity=jump.airborne?".55":"1";
   // Small secondary hand motions, with the sleeve and skin following their bones.
   for(let i=0;i<2;i++){
     wrists[i].rotation.x=THREE.MathUtils.lerp(wrists[i].rotation.x,.045*Math.sin(walkTime+i*Math.PI)*gait,ease);
@@ -1364,11 +1463,11 @@ function animate() {
   if(idleTime>=nextBlink){blinkStart=idleTime;nextBlink=idleTime+3.2+Math.random()*2.6;}
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
-  const mode=strength===0?"Explorando la ciudad":run>.45?"Corriendo por CDMX":"Caminando por CDMX";
+  const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
   const hudText=mode+" · "+heroState;
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
-  target.set(player.position.x,player.position.y+1.45,player.position.z);
+  target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
