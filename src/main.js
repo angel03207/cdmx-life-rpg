@@ -126,13 +126,65 @@ for (let x = -45; x <= 45; x += 18) {
 
 // Protagonista CDMX: personaje low-poly con ropa, rostro y extremidades articuladas.
 const player = new THREE.Group();
-const skinMat = new THREE.MeshStandardMaterial({ color: 0x965b42, roughness: 0.86 });
-const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.92 });
-const pantsMat = new THREE.MeshStandardMaterial({ color: 0x9eafb5, roughness: 0.96 });
+// Lightweight, repeatable textures generated locally, without downloads.
+function characterTexture(size, paint) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  let seed = 1973;
+  const rand = () => { seed = (Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
+  paint(ctx,size,rand);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+const denimTexture = characterTexture(256,(g,n,rand)=>{
+  g.fillStyle="#98a8b3"; g.fillRect(0,0,n,n);
+  const wash=g.createLinearGradient(0,0,n,0);
+  wash.addColorStop(0,"#7f919e");wash.addColorStop(.25,"#b1b9bb");
+  wash.addColorStop(.5,"#9eacb5");wash.addColorStop(.75,"#b8bfc0");wash.addColorStop(1,"#7f919e");
+  g.fillStyle=wash;g.fillRect(0,0,n,n);
+  for(let i=0;i<9000;i++){
+    g.fillStyle=rand()>.5?"rgba(255,248,226,.12)":"rgba(35,54,70,.10)";
+    g.fillRect(rand()*n,rand()*n,1+rand()*3,1);
+  }
+  for(let i=0;i<7;i++){
+    const y=30+i*32;
+    g.strokeStyle="rgba(51,71,83,.16)";g.lineWidth=1.8;
+    g.beginPath();g.moveTo(0,y);g.bezierCurveTo(n*.3,y+12,n*.7,y-9,n,y);g.stroke();
+    g.strokeStyle="rgba(235,229,214,.22)";g.beginPath();g.moveTo(0,y+3);g.bezierCurveTo(n*.3,y+15,n*.7,y-6,n,y+3);g.stroke();
+  }
+});
+const shirtTexture=characterTexture(256,(g,n,rand)=>{
+  g.fillStyle="#f1ebe0";g.fillRect(0,0,n,n);
+  for(let i=0;i<4500;i++){g.fillStyle=rand()>.5?"rgba(255,255,255,.13)":"rgba(106,97,85,.07)";g.fillRect(rand()*n,rand()*n,2,1);}
+  for(const y of [19,29,46,68,110,165]){
+    g.lineWidth=2;g.strokeStyle="rgba(90,79,69,.075)";
+    g.beginPath();g.moveTo(0,y);g.bezierCurveTo(80,y+14,176,y-8,256,y+2);g.stroke();
+  }
+});
+const tattooTexture=characterTexture(256,(g,n,rand)=>{
+  g.fillStyle="#b27854";g.fillRect(0,0,n,n);
+  // Original ornamental blackwork: leaves, arcs and interlocking curved strokes.
+  for(let i=0;i<22;i++){
+    const x=rand()*n,y=rand()*n,r=9+rand()*23;
+    g.save();g.translate(x,y);g.rotate(rand()*Math.PI*2);
+    g.strokeStyle="rgba(49,34,28,.78)";g.lineWidth=2.5;
+    g.beginPath();g.moveTo(-r,0);g.quadraticCurveTo(0,-r,r,0);g.quadraticCurveTo(0,r,-r,0);g.stroke();
+    g.beginPath();g.moveTo(-r,0);g.lineTo(r,0);g.stroke();
+    for(let k=-2;k<=2;k++){g.beginPath();g.moveTo(k*r/3,0);g.lineTo(k*r/3+r*.22,-r*.26);g.stroke();}
+    g.beginPath();g.arc(0,0,r*.78,.4,Math.PI*1.55);g.stroke();g.restore();
+  }
+  for(let i=0;i<100;i++){g.fillStyle="rgba(49,34,28,.25)";g.beginPath();g.arc(rand()*n,rand()*n,1+rand()*1.8,0,Math.PI*2);g.fill();}
+});
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xb27854, roughness: 0.86 });
+const shirtMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map:shirtTexture, roughness: 0.92 });
+const pantsMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map:denimTexture, roughness: 0.96 });
 const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ed, roughness: 0.82 });
 const greenMat = new THREE.MeshStandardMaterial({ color: 0x24734a, roughness: 0.72 });
-const capMat = new THREE.MeshStandardMaterial({ color: 0x263f5c, roughness: 0.88 });
-const inkMat = new THREE.MeshStandardMaterial({ color: 0x282321, roughness: 0.96 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0x48566b, roughness: 0.88 });
+const tattooMat = new THREE.MeshStandardMaterial({color:0xffffff,map:tattooTexture,roughness:0.86});
 const silverMat = new THREE.MeshStandardMaterial({ color: 0xc5cbd0, metalness: 0.72, roughness: 0.3 });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x241c19, roughness: 0.95 });
 const eyeMat = new THREE.MeshStandardMaterial({ color: 0x171311 });
@@ -171,15 +223,19 @@ const leftLeg = new THREE.Group(); leftLeg.position.set(-0.2, 1.02, 0); player.a
 const rightLeg = new THREE.Group(); rightLeg.position.set(0.2, 1.02, 0); player.add(rightLeg);
 for (const [parent, side] of [[leftLeg,-1],[rightLeg,1]]) {
   const x = side * 0.035;
-  profilePart([[0,-0.84],[0.105,-0.84],[0.115,-0.72],[0.14,-0.52],[0.142,-0.38],[0.17,-0.16],[0.18,0.04],[0,0.09]],0.83,pantsMat,x,0,0,parent);
+  profilePart([[0,-0.84],[0.135,-0.84],[0.15,-0.80],[0.139,-0.75],[0.155,-0.69],[0.148,-0.64],[0.16,-0.52],[0.155,-0.40],[0.18,-0.16],[0.19,0.04],[0,0.09]],0.83,pantsMat,x,0,0,parent);
   ovalPart(0.018,0.21,0.021,denimDark,x+side*0.13,-0.27,-0.015,parent);
   ovalPart(0.018,0.16,0.021,denimDark,x+side*0.10,-0.64,-0.015,parent);
   ovalPart(0.158,0.045,0.245,soleMat,x,-0.94,0.105,parent);
   ovalPart(0.153,0.095,0.235,shoeMat,x,-0.86,0.11,parent);
   ovalPart(0.118,0.07,0.15,shoeMat,x,-0.81,0.015,parent);
   for(let i=0;i<3;i++) {
-    const lace=characterPart(new THREE.BoxGeometry(0.14,0.012,0.019),greenMat,x,-0.777-i*0.015,0.045+i*0.045,parent);
+    const lace=characterPart(new THREE.BoxGeometry(0.14,0.012,0.019),shoeMat,x,-0.755-i*0.015,0.045+i*0.045,parent);
     lace.rotation.y=(i%2?1:-1)*0.13;
+    for(const stripeSide of [-1,1]){
+      const stripe=characterPart(new THREE.BoxGeometry(0.012,0.065,0.025),greenMat,x+stripeSide*0.14,-0.854,0.045+i*0.045,parent);
+      stripe.rotation.x=-0.30;
+    }
   }
 }
 // Waist, belt and fitted white T-shirt.
@@ -187,7 +243,7 @@ characterPart(new THREE.CylinderGeometry(0.29, 0.31, 0.22, 12), pantsMat, 0, 1.0
 characterPart(new THREE.BoxGeometry(0.58, 0.055, 0.07), darkMat, 0, 1.13, 0.28);
 characterPart(new THREE.BoxGeometry(0.09, 0.07, 0.035), silverMat, 0, 1.13, 0.32);
 profilePart([[0,1.08],[0.28,1.08],[0.31,1.14],[0.29,1.34],[0.34,1.58],[0.42,1.77],[0.39,1.85],[0.23,1.93],[0.135,1.96],[0,1.96]],0.58,shirtMat,0,0,0);
-characterPart(new THREE.CylinderGeometry(0.125, 0.13, 0.19, 12), skinMat, 0, 2.0, 0);
+characterPart(new THREE.CylinderGeometry(0.125, 0.13, 0.19, 24), tattooMat, 0, 2.0, 0);
 // Mangas cortas blancas para que la camiseta tenga silueta de playera real.
 // Sleeves are attached to the animated arm pivots below.
 // Costuras discretas del cuello y dobladillo.
@@ -201,22 +257,16 @@ const rightArm = new THREE.Group(); rightArm.position.set(0.42, 1.78, 0); player
 for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
   const sleeve = ovalPart(0.17,0.20,0.155,shirtMat,side*0.025,-0.085,0,arm);
   sleeve.rotation.z=side*0.19;
-  limbBetween([side*0.035,-0.12,0],[side*0.09,-0.36,0.01],0.124,skinMat,arm);
-  limbBetween([side*0.09,-0.32,0.01],[side*0.12,-0.62,0.045],0.099,skinMat,arm);
+  const armMaterial=side===1?tattooMat:skinMat;
+  profilePart([[0,-0.61],[0.068,-0.61],[0.082,-0.55],[0.101,-0.42],[0.106,-0.34],[0.124,-0.20],[0.128,-0.13],[0,-0.10]],0.90,armMaterial,side*0.075,0,0.025,arm);
   ovalPart(0.079,0.12,0.062,skinMat,side*0.12,-0.69,0.055,arm);
   ovalPart(0.035,0.07,0.037,skinMat,side*0.055,-0.655,0.087,arm);
-  for (const y of [-0.43,-0.52]) {
-    const tattoo = characterPart(new THREE.TorusGeometry(0.126, 0.014, 5, 18), inkMat, side * 0.085, y, 0.055, arm);
-    tattoo.rotation.x = 0;
-  }
-  // Small angular tattoo marks on the forearm.
-  for (let i=0;i<3;i++) characterPart(new THREE.BoxGeometry(0.025,0.07,0.012), inkMat, side * (0.11 + i*0.025), -0.28, 0.13, arm);
+  // Tattoo ink is painted on the skin texture, not floating geometry.
 }
 // Bolsillos y costuras de mezclilla.
 const seamMat = new THREE.MeshStandardMaterial({color:0x89999c,roughness:1});
-characterPart(new THREE.BoxGeometry(0.17,0.18,0.018),seamMat,-0.19,0.93,0.292);
-characterPart(new THREE.BoxGeometry(0.17,0.18,0.018),seamMat,0.19,0.93,0.292);
-characterPart(new THREE.BoxGeometry(0.035,0.035,0.02),silverMat,0,1.02,0.31);
+// Small button and curved waist pockets, close to the denim surface.
+characterPart(new THREE.SphereGeometry(0.016,10,8),silverMat,0,1.085,0.303);
 
 // Head and facial features.
 const head = new THREE.Group(); head.position.set(0, 2.28, 0); player.add(head);
@@ -240,52 +290,40 @@ for(const x of [-0.105,0.105]) {
 ovalPart(0.028,0.063,0.032,skinMat,0,-0.012,0.23,head);
 
 // Facial finishing: subtle cheek shading, ears and a small chin beard.
-const beardMat = new THREE.MeshStandardMaterial({ color: 0x33241f, roughness: 1 });
-ovalPart(0.071,0.036,0.018,beardMat,0,-0.205,0.207,head);
+// Clean-shaven face to match the approved reference.
 for (const x of [-0.25,0.25]) {
   characterPart(new THREE.SphereGeometry(0.022,8,6), silverMat, x, -0.015, 0.045, head);
 }
 // Fine shirt hem and side seams add definition without changing the approved outfit.
-for (const side of [-1,1]) {
-  const seam = characterPart(new THREE.BoxGeometry(0.012,0.46,0.012), collarMat, side*0.335, 1.43, 0.12);
-}
+// Fabric seams are represented in the material instead of protruding bars.
 // Short dark hair visible below the backward cap.
 const hair = characterPart(new THREE.SphereGeometry(1,20,12,0,Math.PI*2,0,Math.PI/2),darkMat,0,0.09,-0.025,head);
 hair.scale.set(0.239,0.22,0.228);
 characterPart(new THREE.BoxGeometry(0.32,0.09,0.16), darkMat, 0, -0.12, -0.17, head);
-// Backward cap: crown, rear strap and brim facing behind.
+// Cap worn forward, as in the approved reference image.
 const capBand=characterPart(new THREE.CylinderGeometry(0.244,0.254,0.105,24),capMat,0,0.198,-0.015,head);
 capBand.scale.z=0.96;
 const crown=characterPart(new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,Math.PI/2),capMat,0,0.23,-0.015,head);
 crown.scale.set(0.245,0.14,0.24);
-const brim=ovalPart(0.20,0.022,0.19,capMat,0,0.169,-0.275,head);
-brim.rotation.x=-0.08;
-characterPart(new THREE.BoxGeometry(0.16,0.035,0.045), silverMat, 0, 0.2, -0.28, head);
-// Small front closure and stitched panels make the cap read clearly as backward.
-characterPart(new THREE.BoxGeometry(0.15,0.045,0.035), darkMat, 0, 0.18, 0.275, head);
-characterPart(new THREE.BoxGeometry(0.055,0.055,0.018), silverMat, 0, 0.18, 0.298, head);
+const brim=ovalPart(0.20,0.022,0.19,capMat,0,0.169,0.275,head);
+brim.rotation.x=0.08;
+characterPart(new THREE.BoxGeometry(0.15,0.035,0.026),darkMat,0,0.18,-0.252,head);
+const capLogo=characterTexture(128,(g,n)=>{
+  g.clearRect(0,0,n,n);g.fillStyle="#e4e1d6";g.font="bold 78px Georgia";
+  g.textAlign="center";g.textBaseline="middle";g.fillText("C",n/2,n/2+5);
+});
+const capLogoMat=new THREE.MeshBasicMaterial({map:capLogo,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+characterPart(new THREE.PlaneGeometry(0.092,0.092),capLogoMat,0,0.245,0.231,head);
 characterPart(new THREE.SphereGeometry(0.025,8,6), silverMat, 0, 0.365, 0.015, head);
-// Discreet shirt emblem and seam details.
-characterPart(new THREE.BoxGeometry(0.075,0.09,0.018), seamMat, -0.19, 1.62, 0.365);
-characterPart(new THREE.BoxGeometry(0.018,0.055,0.012), silverMat, -0.19, 1.62, 0.38);
-// Detalle de panel y costuras en la gorra colocada hacia atrás.
-characterPart(new THREE.BoxGeometry(0.025,0.12,0.018),silverMat,0,0.3,-0.18,head);
-characterPart(new THREE.BoxGeometry(0.12,0.025,0.02),silverMat,0,0.27,-0.18,head);
+// Plain shirt, no floating emblem.
 
 // Chain and cross pendant.
 const chain = characterPart(new THREE.TorusGeometry(0.175,0.013,8,32,Math.PI), silverMat, 0, 1.91, 0.20);
 chain.rotation.z = Math.PI;
 chain.scale.y = 0.70;
-characterPart(new THREE.BoxGeometry(0.035,0.13,0.025), silverMat, 0, 1.78, 0.3);
-characterPart(new THREE.BoxGeometry(0.09,0.03,0.025), silverMat, 0, 1.81, 0.3);
-// A few visible tattoo strokes on the outer forearms.
-for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
-  for (let i=0;i<4;i++) {
-    const mark = characterPart(new THREE.BoxGeometry(0.035,0.09,0.018), inkMat, side*(0.17+i*0.018), -0.12-(i%2)*0.08, 0.105, arm);
-    mark.rotation.z = side * -0.28;
-  }
-}
-for (let i=0;i<3;i++) characterPart(new THREE.BoxGeometry(0.025,0.07,0.012), inkMat, -0.06+i*0.06, 2.02, 0.12);
+characterPart(new THREE.BoxGeometry(0.025,0.085,0.018), silverMat, 0, 1.755, 0.259);
+characterPart(new THREE.BoxGeometry(0.060,0.020,0.018), silverMat, 0, 1.771, 0.259);
+// Neck and right-arm tattoo textures are integrated into the mesh.
 // Back-facing details remain visible in normal third-person gameplay.
 for(const side of [-1,1]) {
   const pocket=profilePart([[0,-0.085],[0.065,-0.065],[0.08,0.03],[0.08,0.08],[0,0.08]],0.15,denimDark,side*0.15,0.99,-0.174);
