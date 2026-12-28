@@ -140,7 +140,7 @@ root.addEventListener("pointermove", event => {
   const deltaX = event.clientX - lastLookX;
   const deltaY = event.clientY - lastLookY;
   cameraYaw -= deltaX * 0.006;
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.006, -0.5, 0.65);
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch - deltaY * 0.008, -0.45, 1.05);
   lastLookX = event.clientX;
   lastLookY = event.clientY;
 });
@@ -185,7 +185,11 @@ function animate() {
   );
   desiredCamera.copy(player.position).add(new THREE.Vector3(0, 2.2, 0)).add(behind);
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
-  camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
+  camera.lookAt(
+    player.position.x,
+    player.position.y + 1.2 + Math.tan(cameraPitch) * 8,
+    player.position.z
+  );
   renderer.render(scene, camera);
 }
 animate();
