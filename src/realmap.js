@@ -479,7 +479,7 @@ export function buildRealTepito(scene,data){
     const z=THREE.MathUtils.clamp(p.z+v.z*dt,bounds.minZ,bounds.maxZ);
     if(!collide(p.x,z,obstacles))p.z=z;else v.z=0;
   }
-  function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});}
+  function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){for(const v of Object.values(m))if(v?.isTexture)v.dispose();m.dispose();}});}
   return {group,buildings,roads,spawn,move,dispose,obstacles};
 }
 export function drawRealMap(g,world,position){
