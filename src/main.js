@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
 import { createWorld, landmarks, points, limits, toMaster, sectorAt, MASTER_SIZE, SECTOR_SIZE } from "./world.js?v=1";
+import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=1";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
@@ -54,6 +55,7 @@ function updateLocalShadows(position){
 
 const world=createWorld(scene);
 const colliders=world.colliders;
+let realWorld=null, returningPosition=null;
 
 // Protagonista CDMX: humanoide con esqueleto, piel y ropa independientes.
 const player = new THREE.Group();
@@ -1409,10 +1411,11 @@ Object.assign(mapCanvas.style,{width:"min(100%, 40vh, 300px)",height:"auto",bord
 const choices=document.createElement("div");Object.assign(choices.style,{flex:"1 1 170px",minWidth:"0"});body.append(choices);
 const sub=document.createElement("div");sub.textContent="Viaje rápido · selecciona un destino";sub.style.fontSize="12px";choices.append(sub);
 const destinations=points;
+const destinationButtons=[];
 for(const [name,x,z] of destinations){
   const btn=document.createElement("button");btn.type="button";btn.textContent=name;
   Object.assign(btn.style,{display:"inline-block",margin:"5px 5px 0 0",padding:"8px 10px",background:"#334956",color:"white",border:"1px solid #708590",borderRadius:"7px",font:"600 12px system-ui"});
-  btn.addEventListener("click",()=>travelTo(x,z));choices.append(btn);
+  btn.addEventListener("click",()=>travelTo(x,z));choices.append(btn);destinationButtons.push(btn);
 }
 const masterToggle=document.createElement("button");masterToggle.type="button";masterToggle.textContent="Ver mapa maestro";
 Object.assign(masterToggle.style,{display:"block",marginTop:"8px",padding:"8px 10px",background:"#605130",color:"white",border:"1px solid #b9a269",borderRadius:"7px",font:"600 12px system-ui"});choices.append(masterToggle);
@@ -1420,10 +1423,39 @@ let masterView=false;
 masterToggle.addEventListener("click",()=>{masterView=!masterView;masterToggle.textContent=masterView?"Ver barrio jugable":"Ver mapa maestro";drawDistrictMap();});
 const future=document.createElement("p");future.textContent="Mapa maestro: 16 sectores. Tepito tiene tres zonas jugables; los otros destinos aún son planos de expansión.";
 Object.assign(future.style,{fontSize:"11px",lineHeight:"1.4",color:"#bfcbd1",margin:"8px 0"});choices.append(future);
+const osmButton=document.createElement("button");osmButton.type="button";osmButton.textContent="Cargar Tepito real (OSM)";
+Object.assign(osmButton.style,{display:"block",marginTop:"8px",padding:"9px 12px",background:"#275a4b",color:"white",border:"1px solid #78ac96",borderRadius:"7px",font:"700 12px system-ui"});choices.append(osmButton);
+const osmStatus=document.createElement("p");Object.assign(osmStatus.style,{fontSize:"12px",margin:"7px 0",color:"#d5e8dc"});choices.append(osmStatus);
+const attribution=document.createElement("a");attribution.href="https://www.openstreetmap.org/copyright";attribution.target="_blank";attribution.rel="noopener";attribution.textContent="© OpenStreetMap contributors · ODbL";Object.assign(attribution.style,{display:"none",position:"absolute",bottom:"5px",left:"50%",transform:"translateX(-50%)",fontSize:"10px",color:"white",background:"#101820bc",padding:"3px 6px",zIndex:"5",touchAction:"manipulation",whiteSpace:"nowrap"});root.append(attribution);attribution.addEventListener("pointerdown",e=>e.stopPropagation());
+function resetWorldPosition(x,z,y){
+  stopMapMovement();jump.height=0;jump.velocity=0;jump.airborne=false;jump.landing=0;jump.buffer=0;
+  floorY=y;player.position.set(x,y,z);camera.position.set(x+Math.sin(cameraYaw)*3.85,y+2.1,z+Math.cos(cameraYaw)*3.85);
+}
+osmButton.addEventListener("click",async()=>{
+  if(realWorld){
+    realWorld.dispose();realWorld=null;
+    for(const tile of world.loaded.values())tile.group.visible=true;
+    const p=returningPosition||{x:0,z:0};world.update(p.x,p.z);resetWorldPosition(p.x,p.z,world.floor(p.x,p.z));
+    osmButton.textContent="Cargar Tepito real (OSM)";osmStatus.textContent="Barrio de prueba restaurado.";
+    destinationButtons.forEach(b=>b.hidden=false);sub.hidden=false;masterToggle.hidden=false;future.hidden=false;attribution.style.display="none";drawDistrictMap();return;
+  }
+  osmButton.disabled=true;osmStatus.textContent="Descargando calles y huellas de edificios…";
+  try{
+    const data=await getGeodata();const next=buildRealTepito(scene,data);
+    returningPosition={x:player.position.x,z:player.position.z};
+    realWorld=next;for(const tile of world.loaded.values())tile.group.visible=false;
+    masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
+    attribution.style.display="block";osmButton.textContent="Volver al barrio de prueba";
+    osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos reales. Alturas estimadas si faltan datos.";
+    resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();
+  }catch(e){osmStatus.textContent="No se pudo cargar el mapa real. El barrio anterior sigue disponible. "+String(e.message||e);console.warn("OSM",e);}
+  finally{osmButton.disabled=false;}
+});
 let mapOpen=false;
 function drawDistrictMap(){
   const g=mapCanvas.getContext("2d"),w=320;
   g.fillStyle="#22343d";g.fillRect(0,0,w,w);
+  if(realWorld){drawRealMap(g,realWorld,player.position);const p=geographic(player.position.x,player.position.z);title.textContent="Tepito real · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5);return;}
   const coord=toMaster(player.position.x,player.position.z);
   if(masterView){
     const size=280,offset=20,scale=size/MASTER_SIZE;
@@ -1465,6 +1497,7 @@ function stopMapMovement(){
 }
 function showMap(open){mapOpen=open;stopMapMovement();panel.style.display=open?"block":"none";if(open)drawDistrictMap();}
 function travelTo(x,z){
+  if(realWorld)return;
   world.update(x,z);
   if(colliders.some(b=>x>b.minX-.5&&x<b.maxX+.5&&z>b.minZ-.5&&z<b.maxZ+.5))return;
   showMap(false);
@@ -1562,10 +1595,11 @@ function animate() {
     velocity.lerp(direction.multiplyScalar(goal),movementEase);
   }else velocity.multiplyScalar(Math.exp(-(jump.airborne?1.0:13)*delta));
   if(!jump.airborne&&strength===0&&velocity.lengthSq()<.0016)velocity.set(0,0,0);
-  world.update(player.position.x,player.position.z);
-  moveWithCollisions(player.position,velocity,delta,colliders,limits);
-  if((player.position.x<=limits.minX&&velocity.x<0)||(player.position.x>=limits.maxX&&velocity.x>0))velocity.x=0;
-  if((player.position.z<=limits.minZ&&velocity.z<0)||(player.position.z>=limits.maxZ&&velocity.z>0))velocity.z=0;
+  const movementBounds=realWorld?realBounds:limits;
+  if(realWorld)realWorld.move(player.position,velocity,delta);
+  else{world.update(player.position.x,player.position.z);moveWithCollisions(player.position,velocity,delta,colliders,limits);}
+  if((player.position.x<=movementBounds.minX&&velocity.x<0)||(player.position.x>=movementBounds.maxX&&velocity.x>0))velocity.x=0;
+  if((player.position.z<=movementBounds.minZ&&velocity.z<0)||(player.position.z>=movementBounds.maxZ&&velocity.z>0))velocity.z=0;
   speed=velocity.length();
   gait=THREE.MathUtils.lerp(gait,Math.min(speed/1.5,1),ease);
   walkTime+=delta*(5.8+3.3*run)*gait*(1+THREE.MathUtils.smoothstep(speed,4.7,7.8)*.5);
@@ -1584,7 +1618,7 @@ function animate() {
     arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  floorY=THREE.MathUtils.lerp(floorY,world.floor(player.position.x,player.position.z),1-Math.exp(-16*delta));
+  floorY=THREE.MathUtils.lerp(floorY,realWorld ? .14 : world.floor(player.position.x,player.position.z),1-Math.exp(-16*delta));
   player.position.y=floorY+jump.height+(heroMixer?0:(1-Math.cos(walkTime*2))*.013*gait);
   updateHeroAnimation(delta,speed);
   jumpButton.style.opacity=jump.airborne?".55":"1";
@@ -1598,16 +1632,17 @@ function animate() {
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
   const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>5.0?"Sprint":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
-  const hudText=mode+" · "+world.tileAt(player.position.x,player.position.z).name+" · "+heroState;
+  const hudText=mode+" · "+(realWorld?"Tepito real · OSM":world.tileAt(player.position.x,player.position.z).name)+" · "+heroState;
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
-  const cameraBlocked=shortenCamera(target,desiredCamera,colliders);
+  const activeColliders=realWorld?realWorld.buildings:colliders;
+  const cameraBlocked=shortenCamera(target,desiredCamera,activeColliders);
   if(cameraBlocked)camera.position.copy(desiredCamera);
-  else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,colliders);}
+  else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,activeColliders);}
   aim.copy(target);
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
