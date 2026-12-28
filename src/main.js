@@ -632,6 +632,7 @@ scene.add(player);
 // V6: imported rigged mesh. Keep the procedural character as a safe fallback.
 let heroMixer=null, heroActions={}, heroModel=null;
 let heroWeights={idle:1,walk:0,run:0};
+let heroProportions=null;
 let heroState="Cargando modelo V6…";
 const oldCharacterParts=player.children.slice();
 // Hide skin underneath the old outfit to prevent visible intersections.
@@ -760,6 +761,36 @@ function polishImportedHero(model){
     mesh.material=Array.isArray(mesh.material)?mesh.material.map(polishMaterial):polishMaterial(mesh.material);
   });
 }
+// Non-destructive proportions for an imported cartoon character. Keep the
+// original skin, bind pose, clothing and animation clips in the saved GLB.
+function prepareHeroProportions(model,holder){
+  if(new URLSearchParams(location.search).get("proporciones")==="original")return null;
+  model.updateWorldMatrix(true,true);
+  const box=new THREE.Box3().setFromObject(model);
+  const height=box.max.y-box.min.y;
+  if(!Number.isFinite(height)||height<.01)return null;
+  const candidates=[];
+  model.traverse(o=>{
+    if(!o.isBone)return;
+    const name=o.name.toLowerCase().replace(/[^a-z0-9]/g,"");
+    if(!/(?:head|headjoint|head01|headjnt)$/.test(name)||/end|top|tip|nub/.test(name))return;
+    const y=(o.getWorldPosition(new THREE.Vector3()).y-box.min.y)/height;
+    if(y>.70&&y<.96)candidates.push({bone:o,y});
+  });
+  if(candidates.length!==1)return null;
+  const {bone,y}=candidates[0];
+  // Only adjust if the head is comparatively oversized; never enlarge it.
+  const headFraction=1-y;
+  if(headFraction<.155)return null;
+  const factor=THREE.MathUtils.clamp(.155/headFraction,.79,1);
+  const restScale=bone.scale.clone();
+  // Mild narrowing of the whole silhouette retains limb relationships.
+  holder.scale.set(.96,1,.98);
+  return {bone,restScale,factor};
+}
+function applyHeroProportions(profile){
+  if(profile)profile.bone.scale.copy(profile.restScale).multiplyScalar(profile.factor);
+}
 async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("hero")==="meshy", localBuffer=null){
   try {
     const loader=new GLTFLoader();
@@ -798,6 +829,13 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     if(!useMeshy && !localBuffer){
       try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
     }
+    // Apply proportions only to user-imported or Meshy models. The original
+    // built-in character already has its own human anatomy proportions.
+    let nextProportions=null;
+    if(localBuffer||useMeshy){
+      try{nextProportions=prepareHeroProportions(model,holder);}
+      catch(error){console.warn("CDMX: optional anatomy adjustment skipped",error);}
+    }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
     const walk=clipFor(/^walk$/i)||clipFor(/walk/i),run=clipFor(/^run$/i)||clipFor(/run|jog/i),idle=clipFor(/^idle$/i)||clipFor(/idle|stand|breath/i);
@@ -834,8 +872,11 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     }
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
-    heroModel=holder;heroMixer=mixer;heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
-    console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
+    heroModel=holder;heroMixer=mixer;heroProportions=nextProportions;
+    applyHeroProportions(heroProportions);
+    heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
+    if(heroProportions)heroState+=" · Anatomía";
+    console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name),heroProportions?"anatomy adjusted":"original proportions");
     return true;
   }catch(error){
     if(localBuffer){console.warn("CDMX: local import failed",error);return false;}
@@ -871,7 +912,14 @@ function updateHeroAnimation(delta, movementSpeed){
     walk.setEffectiveTimeScale(cyclesPerSecond*walkDuration);
     run.setEffectiveTimeScale(cyclesPerSecond*runDuration);
   }
+  // Restore the original scale before the mixer and apply the correction
+  // once per frame so the adjustment cannot accumulate over time.
+  if(heroProportions)heroProportions.bone.scale.copy(heroProportions.restScale);
   heroMixer.update(delta);
+  if(heroProportions){
+    // Preserve any scale track authored in the original clip.
+    heroProportions.bone.scale.multiplyScalar(heroProportions.factor);
+  }
 }
 // Import a user-owned GLB directly from Files. Never upload it to a server.
 const baseHeroReady=loadHeroModel();
