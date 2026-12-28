@@ -793,6 +793,119 @@ function fitBackwardCap(holder, model) {
 const meshyAssetURL=name=>new URL("../assets/"+name,import.meta.url).href;
 // Soften the shading of imported low-poly meshes without moving vertices,
 // changing UVs, touching skin weights, or rounding sharp clothing edges.
+// V9: bounded rest-mesh rounding. Preserve UVs, bones, skin weights and topology.
+const detailedHero=()=>new URLSearchParams(location.search).get("detalle")!=="original";
+function refineHeroSilhouette(model){
+  if(!detailedHero())return;
+  model.updateWorldMatrix(true,true);
+  const bounds=new THREE.Box3().setFromObject(model), height=bounds.max.y-bounds.min.y;
+  if(!Number.isFinite(height)||height<=0)return;
+  const point=new THREE.Vector3(), local=new THREE.Vector3(), diff=new THREE.Vector3();
+  model.traverse(mesh=>{
+    const g=mesh.geometry,p=g?.getAttribute("position");
+    if(!mesh.isSkinnedMesh||!p||p.count>65000||p.count<12||g.morphAttributes.position?.length)return;
+    if(/hat|cap|gorra|visor|hair|eyes|teeth|chain/i.test(mesh.name))return;
+    const idx=g.index, si=g.getAttribute("skinIndex"), sw=g.getAttribute("skinWeight");
+    const localBounds=g.boundingBox||new THREE.Box3().setFromBufferAttribute(p);
+    const span=localBounds.getSize(new THREE.Vector3()).length();
+    if(!span)return;
+    const eps=Math.max(span*1e-6,1e-9), keys=new Map(), ids=new Int32Array(p.count), groups=[];
+    const worldScale=mesh.getWorldScale(new THREE.Vector3());
+    const maxDelta=height*.004/Math.max(worldScale.x,worldScale.y,worldScale.z,1e-9);
+    for(let i=0;i<p.count;i++){
+      local.fromBufferAttribute(p,i);
+      const key=[local.x,local.y,local.z].map(v=>Math.round(v/eps)).join(",");
+      let id=keys.get(key);
+      if(id===undefined){id=groups.length;keys.set(key,id);groups.push({p:local.clone(),neighbors:new Set(),mask:0,count:0});}
+      ids[i]=id;
+      mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+      const y=(point.y-bounds.min.y)/height;
+      // Head smoothing fades out before the crown and lower neck.
+      let mask=THREE.MathUtils.smoothstep(y,.79,.85)*(1-THREE.MathUtils.smoothstep(y,.92,.965))*.65;
+      // Round palms and shoe edges only where the rig identifies those regions.
+      if(si&&sw&&mesh.skeleton){
+        for(let j=0;j<4;j++){
+          const name=mesh.skeleton.bones[si.getComponent(i,j)]?.name||"";
+          if(/hand|wrist|finger|foot|toe/i.test(name))mask=Math.max(mask,sw.getComponent(i,j)*.38);
+        }
+      }
+      groups[id].mask+=mask;groups[id].count++;
+    }
+    const link=(a,b)=>{if(a!==b){groups[a].neighbors.add(b);groups[b].neighbors.add(a);}};
+    const count=idx?idx.count:p.count;
+    for(let i=0;i+2<count;i+=3){
+      const a=ids[idx?idx.getX(i):i],b=ids[idx?idx.getX(i+1):i+1],c=ids[idx?idx.getX(i+2):i+2];
+      link(a,b);link(b,c);link(c,a);
+    }
+    const adjusted=groups.map(q=>{
+      if(q.neighbors.size<3||q.neighbors.size>32||q.mask<.05)return q.p;
+      diff.set(0,0,0);
+      for(const n of q.neighbors)diff.add(groups[n].p);
+      diff.multiplyScalar(1/q.neighbors.size).sub(q.p).multiplyScalar(.24*q.mask/q.count);
+      if(diff.length()>maxDelta)diff.setLength(maxDelta);
+      return q.p.clone().add(diff);
+    });
+    const copy=g.clone(), pos=copy.getAttribute("position");
+    for(let i=0;i<p.count;i++){const v=adjusted[ids[i]];pos.setXYZ(i,v.x,v.y,v.z);}
+    pos.needsUpdate=true;copy.computeVertexNormals();copy.computeBoundingBox();copy.computeBoundingSphere();
+    mesh.geometry=copy;
+  });
+}
+// Local, subtle material grain: no extra texture download or render pass.
+// Shader coordinates are attached to the rest mesh so grain follows animation.
+function applyHeroSurfaceDetail(model){
+  if(!detailedHero())return 0;
+  model.updateWorldMatrix(true,true);
+  const bounds=new THREE.Box3().setFromObject(model);
+  const h=bounds.max.y-bounds.min.y;
+  if(!Number.isFinite(h)||h<=0)return 0;
+  const center=bounds.getCenter(new THREE.Vector3()),v=new THREE.Vector3();
+  let changed=0;
+  model.traverse(mesh=>{
+    const geo=mesh.geometry,p=geo?.getAttribute("position");
+    if(!mesh.isSkinnedMesh||!p||p.count>150000)return;
+    const materials=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    if(!materials.some(m=>m?.isMeshStandardMaterial&&!m.transparent))return;
+    const coords=new Float32Array(p.count*3);
+    for(let i=0;i<p.count;i++){
+      mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+      coords.set([(v.x-center.x)/h,(v.y-bounds.min.y)/h,(v.z-center.z)/h],i*3);
+    }
+    mesh.geometry=geo.clone();
+    mesh.geometry.setAttribute("cdmxDetailCoord",new THREE.BufferAttribute(coords,3));
+    const next=materials.map(mat=>{
+      if(!mat?.isMeshStandardMaterial||mat.transparent)return mat;
+      const previous=mat.onBeforeCompile, key=mat.customProgramCacheKey();
+      const copy=mat.clone();
+      const namedFabric=/shirt|cloth|fabric|denim|pants|jeans|camisa|ropa/i.test(mat.name||"")?1:0;
+      const namedSkin=/skin|piel|flesh/i.test(mat.name||"")?1:0;
+      copy.onBeforeCompile=function(shader,render){
+        previous.call(this,shader,render);
+        shader.vertexShader="attribute vec3 cdmxDetailCoord; varying vec3 vCdmxDetail;\n"+shader.vertexShader;
+        shader.vertexShader=shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nvCdmxDetail=cdmxDetailCoord;");
+        shader.fragmentShader="varying vec3 vCdmxDetail;\n"+shader.fragmentShader;
+        shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+          vec3 cdmxD=vCdmxDetail;
+          float cdmxY=cdmxD.y;
+          float cdmxSkin=smoothstep(.012,.09,diffuseColor.r-diffuseColor.b)*smoothstep(.0,.045,diffuseColor.r-diffuseColor.g);
+          cdmxSkin=max(cdmxSkin,${namedSkin}.0);
+          float cdmxBody=smoothstep(.09,.16,cdmxY)*(1.0-smoothstep(.74,.80,cdmxY));
+          float cdmxCloth=max(cdmxBody*(1.0-cdmxSkin),${namedFabric}.0*(1.0-cdmxSkin));
+          float cdmxFreq=1.0-smoothstep(.9,2.1,length(fwidth(cdmxD*320.0)));
+          float cdmxWeave=sin((cdmxD.x+cdmxD.z)*2010.0)*sin(cdmxY*2010.0)*cdmxFreq;
+          float cdmxFold=sin(cdmxY*77.0+sin(cdmxD.x*34.0)*1.8+cdmxD.z*12.0);
+          float cdmxShoe=(1.0-smoothstep(.07,.115,cdmxY))*(1.0-cdmxSkin);
+          float cdmxSole=exp(-pow((cdmxY-.022)/.0035,2.0))*cdmxShoe;
+          diffuseColor.rgb*=1.0+cdmxCloth*(.018*cdmxWeave+.018*cdmxFold)-.045*cdmxSole;
+        `);
+      };
+      copy.customProgramCacheKey=()=>key+"|cdmx-detail-v9-"+namedFabric+"-"+namedSkin;
+      copy.needsUpdate=true;return copy;
+    });
+    mesh.material=Array.isArray(mesh.material)?next:next[0];changed++;
+  });
+  return changed;
+}
 function polishImportedHero(model){
   const cache=new Map();
   const materialCache=new Map();
@@ -1065,7 +1178,7 @@ function prepareHeroProportions(model,holder){
   const factor=THREE.MathUtils.clamp(.155/headFraction,.79,1);
   const restScale=bone.scale.clone();
   // Mild narrowing of the whole silhouette retains limb relationships.
-  holder.scale.set(.96,1,.98);
+  holder.scale.set(detailedHero()?.94:.96,1,detailedHero()?.97:.98);
   return {bone,restScale,factor};
 }
 function applyHeroProportions(profile){
@@ -1096,6 +1209,7 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     model.traverse(o=>{if(o.isSkinnedMesh)rigged=true;if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
     if(!rigged)throw new Error("Hero lacks a skinned mesh");
     // The original GLB remains intact in local storage.
+    try{if(localBuffer||useMeshy)refineHeroSilhouette(model);}catch(error){console.warn("CDMX: optional rounding skipped",error);}
     try{polishImportedHero(model);}catch(error){console.warn("CDMX: optional visual polish skipped",error);}
     const holder=new THREE.Group();
     holder.name="hero.V6";
@@ -1134,6 +1248,8 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
       try{nextTattoo=prepareUrbanTattoo(model);}
       catch(error){console.warn("CDMX: optional tattoo skipped",error);}
     }
+    let surfaceDetail=0;
+    if(localBuffer||useMeshy){try{surfaceDetail=applyHeroSurfaceDetail(model);}catch(error){console.warn("CDMX: optional fabric detail skipped",error);}}
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
     const walk=clipFor(/^walk$/i)||clipFor(/walk/i),run=clipFor(/^run$/i)||clipFor(/run|jog/i),idle=clipFor(/^idle$/i)||clipFor(/idle|stand|breath/i);
@@ -1193,6 +1309,7 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     if(heroProportions)heroState+=" · Anatomía";
     if(urbanAccessories)heroState+=" · Urbano";
+    if(surfaceDetail)heroState+=" · Detalle V9";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name),heroProportions?"anatomy adjusted":"original proportions");
     return true;
   }catch(error){
