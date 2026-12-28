@@ -401,13 +401,7 @@ for(const [arm,side] of [[leftArm,-1],[rightArm,1]]){
   }
   const thumb=ovalPart(.015,.036,.017,skinMat,-side*.038,-.052,.019,wrist);thumb.rotation.z=-side*.36;
 }
-player.updateMatrixWorld(true);
-const humanoidSkeleton=new THREE.Skeleton(bones);
-for(const mesh of bindings){mesh.bind(humanoidSkeleton);mesh.normalizeSkinWeights();}
-player.userData.humanoid={skeleton:humanoidSkeleton,bodyMeshes,outfitMeshes,
-  skinMaterials:{base:skinMat,tattoo:tattooMat},
-  outfitMaterials:{shirt:shirtMat,denim:pantsMat,cap:capMat,shoes:shoeMat}
-};
+// Bind the skeleton after applying the anatomical rest-pose proportions below.
 // Belt, pocket and hem accents remain lightweight.
 characterPart(new THREE.SphereGeometry(.009,10,8),silverMat,0,1.35,.185);
 
@@ -509,6 +503,119 @@ for(const side of [-1,1]){
   cord([[x-.067,1.344,-.166],[x-.065,1.278,-.17],[x,1.257,-.177],[x+.065,1.278,-.17],[x+.067,1.344,-.166],[x-.067,1.344,-.166]],.0035,denimThread);
 }
 const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.98,-0.176);
+// ANATOMY V4 — proportions of a stylized, slim athletic adult.
+// Height excludes the cap and is expressed in the existing city world units.
+// In physical terms the selected reference height is 1.78 m.
+const ANATOMY = Object.freeze({
+  referenceHeightMeters: 1.78,
+  height: 2.60,
+  heads: 7.5,
+  headWidthRatio: .100,
+  shoulderWidthRatio: .25,
+  hipWidthRatio: .175,
+  shoulderY: .815,
+  elbowY: .64,
+  wristY: .46,
+  fingertipY: .40,
+  hipY: .53,
+  crotchY: .48,
+  kneeY: .28,
+  ankleY: .065
+});
+const H=ANATOMY.height;
+const chinY=H-H/ANATOMY.heads;
+// Monotone landmark maps preserve the mesh between anatomical levels.
+const bodyLandmarks=[
+  [0,0],[.16,H*ANATOMY.ankleY],[.70,H*ANATOMY.kneeY],
+  [1.14,H*ANATOMY.crotchY],[1.27,H*ANATOMY.hipY],
+  [1.415,H*.575],[1.66,H*.69],[1.963,H*ANATOMY.shoulderY],
+  [2.118,H*.85],[2.166,chinY],[2.29,chinY+.055],[2.616,H]
+];
+const armLandmarks=[
+  [1.10,H*ANATOMY.fingertipY],[1.232,H*ANATOMY.wristY],
+  [1.56,H*ANATOMY.elbowY],[1.963,H*ANATOMY.shoulderY],
+  [2.118,H*.85],[2.29,chinY+.055],[2.616,H]
+];
+function landmarkY(y,table){
+  let i=0;
+  while(i<table.length-2 && y>table[i+1][0])i++;
+  const [a,b]=table[i], [c,d]=table[i+1];
+  return b+(y-a)*(d-b)/(c-a);
+}
+function isArmPart(obj){
+  if(/^body\.arm\.|^outfit\.sleeve\./.test(obj.name))return true;
+  for(let p=obj;p&&p!==player;p=p.parent)if(p===leftArm||p===rightArm)return true;
+  return false;
+}
+function inHead(obj){
+  for(let p=obj;p&&p!==player;p=p.parent)if(p===head)return true;
+  return false;
+}
+const shoulderScale=H*ANATOMY.shoulderWidthRatio/.85;
+const hipScale=H*ANATOMY.hipWidthRatio/.548;
+function anatomicalPoint(v,arm){
+  const width=THREE.MathUtils.lerp(hipScale,shoulderScale,arm?1:THREE.MathUtils.smoothstep(v.y,1.30,1.88));
+  return new THREE.Vector3(v.x*width,landmarkY(v.y,arm?armLandmarks:bodyLandmarks),v.z*.85);
+}
+// Remap all rest-pose geometry and joints in the same coordinate space.
+// This keeps the existing outfit, tattoos, accessories and animations aligned.
+player.updateMatrixWorld(true);
+const boneRest=bones.map(b=>({bone:b,arm:isArmPart(b),point:b.getWorldPosition(new THREE.Vector3())}));
+const meshRest=[];
+player.traverse(obj=>{
+  if(obj.isMesh&&!inHead(obj)){
+    meshRest.push({mesh:obj,arm:isArmPart(obj),matrix:obj.matrixWorld.clone()});
+  }
+});
+for(const {bone,arm,point} of boneRest){
+  const mapped=anatomicalPoint(point,arm);
+  bone.parent.updateWorldMatrix(true,false);
+  bone.position.copy(bone.parent.worldToLocal(mapped));
+  bone.updateWorldMatrix(false,true);
+}
+// Change the facial group as one unit so eyes, ears, cap and jewelry stay aligned.
+head.scale.set(H*ANATOMY.headWidthRatio/.442,(H/ANATOMY.heads)/.584,.68);
+head.position.y=chinY+.284*head.scale.y;
+player.updateMatrixWorld(true);
+const point=new THREE.Vector3();
+for(const {mesh,arm,matrix} of meshRest){
+  const center=anatomicalPoint(new THREE.Vector3().setFromMatrixPosition(matrix),arm);
+  mesh.parent.updateWorldMatrix(true,false);
+  mesh.position.copy(mesh.parent.worldToLocal(center));
+  mesh.updateWorldMatrix(false,false);
+  const inverse=mesh.matrixWorld.clone().invert();
+  const position=mesh.geometry.attributes.position;
+  for(let i=0;i<position.count;i++){
+    point.fromBufferAttribute(position,i).applyMatrix4(matrix);
+    const mapped=anatomicalPoint(point,arm).applyMatrix4(inverse);
+    position.setXYZ(i,mapped.x,mapped.y,mapped.z);
+  }
+  position.needsUpdate=true;
+  mesh.geometry.computeVertexNormals();
+  // Restore the smooth seam of the cylindrical skinned surfaces.
+  if(mesh.isSkinnedMesh){
+    const uv=mesh.geometry.attributes.uv,n=mesh.geometry.attributes.normal;
+    let first=-1;
+    for(let i=0;i<uv.count;i++){
+      if(uv.getX(i)<.00001)first=i;
+      if(first>=0&&uv.getX(i)>.99999){
+        point.set(n.getX(first)+n.getX(i),n.getY(first)+n.getY(i),n.getZ(first)+n.getZ(i)).normalize();
+        n.setXYZ(first,point.x,point.y,point.z);n.setXYZ(i,point.x,point.y,point.z);
+        first=-1;
+      }
+    }
+    n.needsUpdate=true;
+  }
+  mesh.geometry.computeBoundingBox();mesh.geometry.computeBoundingSphere();
+}
+player.updateMatrixWorld(true);
+const humanoidSkeleton=new THREE.Skeleton(bones);
+for(const mesh of bindings){mesh.bind(humanoidSkeleton);mesh.normalizeSkinWeights();}
+player.userData.humanoid={skeleton:humanoidSkeleton,bodyMeshes,outfitMeshes,
+  anatomy:ANATOMY,
+  skinMaterials:{base:skinMat,tattoo:tattooMat},
+  outfitMaterials:{shirt:shirtMat,denim:pantsMat,cap:capMat,shoes:shoeMat}
+};
 // Neutral stance. Bind matrices above were calculated before these pose changes.
 leftArm.rotation.z=-.055; rightArm.rotation.z=.055;
 player.position.set(0,0.12,5);
