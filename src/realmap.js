@@ -120,9 +120,76 @@ function colored(g,c){
   for(let i=0;i<a.length;i+=3)color.toArray(a,i);
   g.setAttribute("color",new THREE.BufferAttribute(a,3));return g;
 }
+// Stylized CDMX facade details, not a claim about the actual appearance
+// of individual OSM buildings. Batch everything into one draw call on mobile.
+function addStreetFacades(group,buildings,roads){
+  const items=[],dummy=new THREE.Object3D(),limit=4800;
+  const palette=[0x5d645f,0x646f75,0x704e43,0x37675d,0x936347];
+  function part(c,x,y,z,w,h,d,rot){
+    if(items.length>=limit||w<=0||h<=0)return;
+    dummy.position.set(x,y,z);dummy.rotation.set(0,rot,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
+    items.push([dummy.matrix.clone(),c]);
+  }
+  for(const b of buildings){
+    const p=b.poly;let area=0;
+    for(let i=0;i<p.length;i++){const a=p[i],q=p[(i+1)%p.length];area+=a[0]*q[1]-q[0]*a[1];}
+    if(Math.abs(area)<.01)continue;
+    const side=area>0?1:-1,h=b.top-.14;
+    for(let i=0;i<p.length;i++){
+      const a=p[i],q=p[(i+1)%p.length],dx=q[0]-a[0],dz=q[1]-a[1],len=Math.hypot(dx,dz);
+      if(len<2.1*U||h<2.2*U)continue;
+      const tx=dx/len,tz=dz/len,nx=side*tz,nz=-side*tx;
+      const mx=(a[0]+q[0])/2,mz=(a[1]+q[1])/2,rot=-Math.atan2(tz,tx);
+      if(!inside(mx,mz))continue;
+      const street=roads.some(r=>distanceSq(mx+nx*.8*U,mz+nz*.8*U,r.a,r.b)<(r.width/2+4.0*U)**2&&
+        distanceSq(mx+nx*U,mz+nz*U,r.a,r.b)<distanceSq(mx-nx*U,mz-nz*U,r.a,r.b));
+      if(!street)continue;
+      const count=Math.min(18,Math.max(1,Math.floor(len/(2.8*U)))),step=len/count;
+      const stories=Math.min(4,Math.max(1,Math.floor(h/(2.7*U)+.1)));
+      const paint=palette[Math.abs(b.id+i)%palette.length];
+      function panel(along,y,w,height,depth,color,offset=.015){
+        const x=a[0]+tx*along,z=a[1]+tz*along;
+        part(color,x+nx*offset*U,y,z+nz*offset*U,w*U,height*U,depth*U,rot);
+      }
+      for(let k=0;k<count;k++){
+        const at=(k+.5)*step,x=a[0]+tx*at,z=a[1]+tz*at;
+        if(!inside(x,z)||collide(x+nx*.35*U,z+nz*.35*U,buildings,.12*U))continue;
+        const w=Math.min(1.18,step/U*.65);
+        const shop=(Math.abs(b.id+i*13)%4===0);
+        const door=k===Math.floor(count/2);
+        if(door||shop){
+          const dw=Math.min(shop?2.2:1.05,step/U*.78),dh=Math.min(2.15,h/U-.15);
+          panel(at,.14+dh*U/2,dw+.12,dh+.08,.045,0x74665b);
+          panel(at,.14+dh*U/2,dw,dh,.035,shop?0x737b7c:paint,.042);
+          if(shop){
+            for(let stripe=.25;stripe<dh-.1;stripe+=.34)panel(at,.14+stripe*U,dw,.025,.035,0x515b60,.065);
+            if(h>2.55*U)panel(at,.14+2.38*U,dw+.15,.3,.045,paint,.065);
+          }
+        }else{
+          panel(at,.14+1.62*U,w+.13,1.12,.055,0xc9bca6);
+          panel(at,.14+1.62*U,w,.98,.045,0x344750,.048);
+          panel(at,.14+1.62*U,.045,.98,.045,0x9b9e94,.075);
+        }
+        for(let floor=1;floor<stories;floor++){
+          const y=.14+(floor*2.8+1.48)*U;
+          if(y+.65*U>=b.top)break;
+          panel(at,y,w+.15,1.25,.055,0xd1c2aa);
+          panel(at,y,w,1.07,.04,0x3c5159,.048);
+          panel(at,y,.05,1.07,.045,0x969b91,.075);
+          panel(at,y-.61*U,w+.25,.09,.13,0xbcb09b,.04);
+        }
+      }
+    }
+  }
+  if(!items.length)return;
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({roughness:.86}),items.length);
+  items.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new THREE.Color(c));});
+  mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  mesh.name="Fachadas urbanas estilizadas";mesh.receiveShadow=true;group.add(mesh);
+}
 export function buildRealTepito(scene,data){
   const ways=validate(data),group=new THREE.Group();group.name="Tepito OSM";
-  const buildings=[],roads=[],geos=[],roadGeos=[],candidates=[];
+  const buildings=[],roads=[],geos=[],roadGeos=[],walkGeos=[],candidates=[];
   const paints=[0xcab99b,0xd5c0ad,0xb7b8a7,0xc68c76,0x93a6a7,0xd1c9a4,0xbba6a3];
   for(const e of ways){
     const t=e.tags||{},points=e.geometry.map(p=>project(p.lat,p.lon));
@@ -135,6 +202,11 @@ export function buildRealTepito(scene,data){
         const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
         const g=new THREE.BoxGeometry(width,.025,len+.08);
         g.rotateY(Math.atan2(dx,dz));g.translate(x,.12,z);roadGeos.push(colored(g,width<3.5?0xaba79e:0x45494d));
+        if(width>=4*U){
+          const walk=new THREE.BoxGeometry(width+2.2*U,.026,len+.1);
+          walk.rotateY(Math.atan2(dx,dz));walk.translate(x,.106,z);
+          walkGeos.push(colored(walk,0xb8b0a1));
+        }
         roads.push({a,b,width,name:t.name||""});
         if(inside(x,z))candidates.push({x,z,name:t.name||"Calle"});
       }
@@ -151,7 +223,7 @@ export function buildRealTepito(scene,data){
     const height=Math.min(60,taggedHeight||((levels||((Math.abs(e.id)%3===0)?2:1))*2.95))*U;
     const geo=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:1});geo.rotateX(-Math.PI/2);geo.translate(0,.14,0);
     geos.push(colored(geo,paints[Math.abs(e.id)%paints.length]));
-    buildings.push({minX,maxX,minZ,maxZ,top:.14+height,poly});
+    buildings.push({id:e.id,minX,maxX,minZ,maxZ,top:.14+height,poly});
   }
   if(!buildings.length||!roads.length)throw Error("El plano no contiene geometría suficiente");
   candidates.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
@@ -159,10 +231,12 @@ export function buildRealTepito(scene,data){
   if(!spawn)throw Error("No se encontró una calle libre");
   const roadMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97});
   const buildingMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88});
+  if(walkGeos.length){const walks=new THREE.Mesh(mergeColored(walkGeos),roadMat);walks.receiveShadow=true;group.add(walks);}
   const streets=new THREE.Mesh(mergeColored(roadGeos),roadMat);streets.receiveShadow=true;group.add(streets);
   const blocks=new THREE.Mesh(mergeColored(geos),buildingMat);blocks.castShadow=true;blocks.receiveShadow=true;group.add(blocks);
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(bounds.maxX-bounds.minX+4,bounds.maxZ-bounds.minZ+4),new THREE.MeshStandardMaterial({color:0xa7a39a,roughness:1}));
   ground.rotation.x=-Math.PI/2;ground.position.set((bounds.minX+bounds.maxX)/2,.09,(bounds.minZ+bounds.maxZ)/2);ground.receiveShadow=true;group.add(ground);
+  addStreetFacades(group,buildings,roads);
   scene.add(group);
   function move(p,v,dt){
     const x=THREE.MathUtils.clamp(p.x+v.x*dt,bounds.minX,bounds.maxX);

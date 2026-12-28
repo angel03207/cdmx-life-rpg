@@ -2,7 +2,7 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
 import { createWorld, landmarks, points, limits, toMaster, sectorAt, MASTER_SIZE, SECTOR_SIZE } from "./world.js?v=1";
-import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=3";
+import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=4";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
