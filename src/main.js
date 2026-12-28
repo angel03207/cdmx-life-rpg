@@ -149,11 +149,10 @@ const denimTexture = characterTexture(256,(g,n,rand)=>{
     g.fillStyle=rand()>.5?"rgba(255,248,226,.12)":"rgba(35,54,70,.10)";
     g.fillRect(rand()*n,rand()*n,1+rand()*3,1);
   }
-  for(let i=0;i<7;i++){
-    const y=30+i*32;
-    g.strokeStyle="rgba(51,71,83,.16)";g.lineWidth=1.8;
-    g.beginPath();g.moveTo(0,y);g.bezierCurveTo(n*.3,y+12,n*.7,y-9,n,y);g.stroke();
-    g.strokeStyle="rgba(235,229,214,.22)";g.beginPath();g.moveTo(0,y+3);g.bezierCurveTo(n*.3,y+15,n*.7,y-6,n,y+3);g.stroke();
+  // Fine twill instead of repeated horizontal bands that resemble toy joints.
+  for(let i=-n;i<n*2;i+=4){
+    g.strokeStyle="rgba(47,64,76,.045)";g.lineWidth=1;
+    g.beginPath();g.moveTo(i,0);g.lineTo(i+n,n);g.stroke();
   }
 });
 const shirtTexture=characterTexture(256,(g,n,rand)=>{
@@ -238,9 +237,31 @@ const clamp01 = x=>Math.max(0,Math.min(1,x));
 function blendAt(y,pivot,width) {
   const t=clamp01((y-pivot+width)/(2*width)); return t*t*(3-2*t);
 }
+// Shape-preserving cubic interpolation, with more rings near every joint.
+function smoothRings(source, subdivisions=4) {
+  const rows=source.map(([y,rx,rz,cx=0,cz=0])=>[y,rx,rz,cx,cz]);
+  const out=[];
+  for(let i=0;i<rows.length-1;i++){
+    const a=rows[i], b=rows[i+1], p=rows[Math.max(0,i-1)], q=rows[Math.min(rows.length-1,i+2)];
+    const h=b[0]-a[0];
+    for(let k=0;k<subdivisions;k++){
+      const t=k/subdivisions,t2=t*t,t3=t2*t;
+      const row=[a[0]+h*t];
+      for(let j=1;j<5;j++){
+        const m0=(b[j]-p[j])/(b[0]-p[0])*h;
+        const m1=(q[j]-a[j])/(q[0]-a[0])*h;
+        const v=(2*t3-3*t2+1)*a[j]+(t3-2*t2+t)*m0+(-2*t3+3*t2)*b[j]+(t3-t2)*m1;
+        row.push(Math.max(Math.min(a[j],b[j]),Math.min(Math.max(a[j],b[j]),v)));
+      }
+      out.push(row);
+    }
+  }
+  out.push(rows[rows.length-1]); return out;
+}
 // Each section is a smooth elliptical cross section [height, width, depth, centerX, centerZ].
 // Linear interpolation between dense, anatomical rings avoids separate cylinder joints.
 function humanSurface(name,rings,material,weightFn,layer,segments=24) {
+  rings=smoothRings(rings,3);
   const pos=[],uv=[],indices=[],weights=[],joints=[];
   const bottom=rings[0][0], top=rings[rings.length-1][0];
   for(let i=0;i<rings.length;i++){
@@ -248,7 +269,18 @@ function humanSurface(name,rings,material,weightFn,layer,segments=24) {
     const [a,b,t]=weightFn(y);
     for(let j=0;j<=segments;j++){
       const theta=2*Math.PI*j/segments;
-      pos.push(cx+rx*Math.cos(theta),y,cz+rz*Math.sin(theta));
+      // Shallow, localized cloth folds, not rings around the entire limb.
+      let fold=0;
+      if(name.startsWith("outfit.jeans.") && name!=="outfit.jeans.waist"){
+        const front=Math.max(0,Math.sin(theta)), back=Math.max(0,-Math.sin(theta));
+        const kneeFold=Math.exp(-Math.pow((y-.69)/.12,2));
+        const cuffFold=Math.exp(-Math.pow((y-.25)/.08,2));
+        fold=.006*kneeFold*(front+.35*back)*Math.sin(y*76+Math.cos(theta)*2)
+             +.004*cuffFold*Math.sin(y*100+theta*2);
+      }else if(name==="outfit.shirt"){
+        fold=.004*Math.exp(-Math.pow((y-1.47)/.11,2))*Math.sin(y*65+Math.cos(theta)*3);
+      }
+      pos.push(cx+(rx+fold)*Math.cos(theta),y,cz+(rz+fold)*Math.sin(theta));
       uv.push(j/segments,(y-bottom)/(top-bottom));
       joints.push(a,b,0,0); weights.push(t,1-t,0,0);
       if(i<rings.length-1&&j<segments){
@@ -297,7 +329,7 @@ const shirt=[
 ];
 humanSurface("outfit.shirt",shirt,shirtMat,fixed,outfitMeshes,32);
 humanSurface("outfit.jeans.waist",[
-  [1.15,.075,.10],[1.18,.202,.153],[1.24,.269,.181],[1.31,.274,.184],
+  [1.14,.125,.116],[1.18,.226,.157],[1.24,.269,.181],[1.31,.274,.184],
   [1.38,.266,.178],[1.415,.257,.169]
 ],pantsMat,fixed,outfitMeshes,32);
 humanSurface("outfit.belt",[[1.377,.268,.181],[1.414,.265,.175]],darkMat,fixed,outfitMeshes,32);
@@ -312,7 +344,8 @@ for(const [leg,side] of [[leftLeg,-1],[rightLeg,1]]){
   const knee=attachBone(new THREE.Bone(),leg,0,-.57,0,"knee."+suffix);knees.push(knee);
   const ankle=attachBone(new THREE.Bone(),knee,0,-.54,0,"ankle."+suffix);ankles.push(ankle);
   const hipIndex=bones.indexOf(leg),kneeIndex=bones.indexOf(knee);
-  const weight=y=>[hipIndex,kneeIndex,blendAt(y,.70,.18)];
+  const ankleIndex=bones.indexOf(ankle);
+  const weight=y=>y<.36?[kneeIndex,ankleIndex,blendAt(y,.24,.10)]:[hipIndex,kneeIndex,blendAt(y,.70,.19)];
   const rings=[
     [.17,.087,.083,side*.145],[.22,.093,.09,side*.145],
     [.32,.104,.104,side*.145],[.43,.124,.122,side*.145,-.009],
@@ -343,11 +376,12 @@ for(const [arm,side] of [[leftArm,-1],[rightArm,1]]){
   const elbow=attachBone(new THREE.Bone(),arm,side*.065,-.403,0,"elbow."+suffix);elbows.push(elbow);
   const wrist=attachBone(new THREE.Bone(),elbow,side*.015,-.328,0,"wrist."+suffix);wrists.push(wrist);
   const ai=bones.indexOf(arm),ei=bones.indexOf(elbow);
-  const weight=y=>[ai,ei,blendAt(y,1.56,.125)];
+  const wi=bones.indexOf(wrist);
+  const weight=y=>y<1.36?[ei,wi,blendAt(y,1.26,.085)]:[ai,ei,blendAt(y,1.56,.145)];
   const rings=[
     [1.225,.045,.043,side*.398],[1.28,.048,.047,side*.398],
     [1.35,.061,.058,side*.395],[1.43,.077,.071,side*.392],
-    [1.50,.075,.073,side*.388],[1.56,.066,.064,side*.383],
+    [1.50,.077,.074,side*.388],[1.56,.074,.070,side*.383],
     [1.63,.079,.076,side*.368],[1.71,.093,.089,side*.35,.005],
     [1.79,.096,.09,side*.335,.008],[1.87,.105,.102,side*.328],
     [1.95,.105,.10,side*.318],[2.015,.075,.075,side*.306],[2.04,.025,.033,side*.303]
@@ -355,14 +389,14 @@ for(const [arm,side] of [[leftArm,-1],[rightArm,1]]){
   const armMat=side===1?tattooMat:skinMat;
   humanSurface("body.arm."+suffix,rings,armMat,weight,bodyMeshes);
   humanSurface("outfit.sleeve."+suffix,[
-    [1.735,.106,.105,side*.35],[1.76,.112,.107,side*.345],
+    [1.735,.100,.099,side*.35],[1.76,.108,.105,side*.345],
     [1.84,.12,.115,side*.33],[1.93,.12,.113,side*.318],
     [2.015,.087,.083,side*.306],[2.05,.038,.043,side*.294]
   ],shirtMat,weight,outfitMeshes);
   // Palm and fingers are attached to the wrist, not floating beside the arm.
-  ovalPart(.045,.057,.029,skinMat,0,-.052,.004,wrist);
+  ovalPart(.046,.060,.031,skinMat,0,-.045,.004,wrist);
   for(let i=0;i<4;i++){
-    const finger=ovalPart(.0105,.032-Math.abs(i-1.5)*.004,.012,skinMat,(i-1.5)*.020,-.103,.009,wrist);
+    const finger=ovalPart(.0115,.035-Math.abs(i-1.5)*.004,.013,skinMat,(i-1.5)*.019,-.092,.011,wrist);
     finger.rotation.x=-.22;
   }
   const thumb=ovalPart(.015,.036,.017,skinMat,-side*.038,-.052,.019,wrist);thumb.rotation.z=-side*.36;
@@ -378,9 +412,9 @@ player.userData.humanoid={skeleton:humanoidSkeleton,bodyMeshes,outfitMeshes,
 characterPart(new THREE.SphereGeometry(.009,10,8),silverMat,0,1.35,.185);
 
 // Head and facial features.
-const head = new THREE.Group(); head.position.set(0, 2.415, 0); player.add(head);
+const head = new THREE.Group(); head.position.set(0, 2.385, 0); player.add(head);
 // Continuous jaw, cheek and skull silhouette rather than stacked spheres.
-head.scale.set(0.76,0.80,0.83);
+head.scale.set(0.72,0.77,0.80);
 const face = profilePart([[0,-.284],[.075,-.28],[.123,-.253],[.165,-.205],[.191,-.142],[.213,-.055],[.221,.055],[.221,.145],[.205,.225],[.153,.274],[.075,.294],[0,.30]],0.93,skinMat,0,0,0.018,head);
 // Sculpt a flatter facial plane with subtle cheek and brow definition.
 const facePositions=face.geometry.attributes.position;
@@ -590,7 +624,11 @@ function animate() {
     arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
-  player.position.y=.12+(1-Math.cos(walkTime*2))*.018*gait;
+  player.position.y=.12+(1-Math.cos(walkTime*2))*.013*gait;
+  // Small secondary hand motions, with the sleeve and skin following their bones.
+  for(let i=0;i<2;i++){
+    wrists[i].rotation.x=THREE.MathUtils.lerp(wrists[i].rotation.x,.045*Math.sin(walkTime+i*Math.PI)*gait,ease);
+  }
   head.rotation.z=Math.sin(walkTime)*.016*gait;
   head.rotation.x=-.045*run*gait+Math.sin(idleTime*1.6)*.009*(1-gait);
   if(idleTime>=nextBlink){blinkStart=idleTime;nextBlink=idleTime+3.2+Math.random()*2.6;}
