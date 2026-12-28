@@ -2,10 +2,23 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
 import { createWorld, landmarks, points, limits, toMaster, sectorAt, MASTER_SIZE, SECTOR_SIZE } from "./world.js?v=1";
-import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=7";
+// The optional real map must not block initial game startup.
+let realMapModule=null;
+async function loadRealMapModule(){
+  if(realMapModule)return realMapModule;
+  let timer;
+  try{
+    realMapModule=await Promise.race([
+      import("./realmap.js?v=8"),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
+    ]);
+    return realMapModule;
+  }finally{clearTimeout(timer);}
+}
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
+loading.textContent="Preparando gráficos 3D…";
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bc2d3);
 scene.fog = new THREE.Fog(0x9bc2d3, 38, 115);
@@ -53,6 +66,7 @@ function updateLocalShadows(position){
   sun.position.set(x-25,40,z+20);
 }
 
+loading.textContent="Construyendo barrio inicial…";
 const world=createWorld(scene);
 const colliders=world.colliders;
 let realWorld=null, returningPosition=null;
@@ -1441,7 +1455,12 @@ osmButton.addEventListener("click",async()=>{
   }
   osmButton.disabled=true;osmStatus.textContent="Descargando calles y huellas de edificios…";
   try{
-    const data=await getGeodata(message=>{osmStatus.textContent=message;});const next=buildRealTepito(scene,data);
+    osmStatus.textContent="Cargando módulo de Tepito…";
+    const map=await loadRealMapModule();
+    const data=await map.getGeodata(message=>{osmStatus.textContent=message;});
+    osmStatus.textContent="Construyendo Tepito en 3D…";
+    await new Promise(resolve=>setTimeout(resolve,50));
+    const next=map.buildRealTepito(scene,data);
     returningPosition={x:player.position.x,z:player.position.z};
     realWorld=next;for(const tile of world.loaded.values())tile.group.visible=false;
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
@@ -1455,7 +1474,7 @@ let mapOpen=false;
 function drawDistrictMap(){
   const g=mapCanvas.getContext("2d"),w=320;
   g.fillStyle="#22343d";g.fillRect(0,0,w,w);
-  if(realWorld){drawRealMap(g,realWorld,player.position);const p=geographic(player.position.x,player.position.z);title.textContent="Tepito real · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5);return;}
+  if(realWorld){realMapModule.drawRealMap(g,realWorld,player.position);const p=realMapModule.geographic(player.position.x,player.position.z);title.textContent="Tepito real · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5);return;}
   const coord=toMaster(player.position.x,player.position.z);
   if(masterView){
     const size=280,offset=20,scale=size/MASTER_SIZE;
@@ -1595,7 +1614,7 @@ function animate() {
     velocity.lerp(direction.multiplyScalar(goal),movementEase);
   }else velocity.multiplyScalar(Math.exp(-(jump.airborne?1.0:13)*delta));
   if(!jump.airborne&&strength===0&&velocity.lengthSq()<.0016)velocity.set(0,0,0);
-  const movementBounds=realWorld?realBounds:limits;
+  const movementBounds=realWorld?realMapModule.bounds:limits;
   if(realWorld)realWorld.move(player.position,velocity,delta);
   else{world.update(player.position.x,player.position.z);moveWithCollisions(player.position,velocity,delta,colliders,limits);}
   if((player.position.x<=movementBounds.minX&&velocity.x<0)||(player.position.x>=movementBounds.maxX&&velocity.x>0))velocity.x=0;
@@ -1639,7 +1658,7 @@ function animate() {
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
-  const activeColliders=realWorld?realWorld.obstacles:colliders;
+  const activeColliders=realWorld?(realWorld.obstacles||realWorld.buildings):colliders;
   const cameraBlocked=shortenCamera(target,desiredCamera,activeColliders);
   if(cameraBlocked)camera.position.copy(desiredCamera);
   else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,activeColliders);}
@@ -1649,6 +1668,7 @@ function animate() {
   updateLocalShadows(player.position);
   renderer.render(scene,camera);
 }
+loading.textContent="Dibujando primera escena…";
 animate();
 loading.remove();
 
