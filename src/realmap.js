@@ -122,70 +122,138 @@ function colored(g,c){
 }
 // Stylized CDMX facade details, not a claim about the actual appearance
 // of individual OSM buildings. Batch everything into one draw call on mobile.
-function addStreetFacades(group,buildings,roads){
-  const items=[],dummy=new THREE.Object3D(),limit=4800;
-  const palette=[0x5d645f,0x646f75,0x704e43,0x37675d,0x936347];
-  function part(c,x,y,z,w,h,d,rot){
-    if(items.length>=limit||w<=0||h<=0)return;
+function addStreetFacades(group,buildings,roads,spawn){
+  // Architectural modules are built at street scale, along actual footprints.
+  // Group repeated shapes by geometry to keep mobile draw calls low.
+  const dummy=new THREE.Object3D(),boxes=[],tanks=[],signs=new Map();
+  const colors=[0xd3a070,0xc87e64,0xb2c5a7,0xd6c6a5,0x8eb2c3,0xd2a3a0,0xe0ce83,0xb9b6a8,0xe2d9c7];
+  const trims=[0xf0e2ce,0x8f624c,0x67857a,0x657a87,0xe5cbb1,0xc9a05f];
+  const shops=["ABARROTES","TAQUERÍA","PAPELERÍA","PANADERÍA","TORTILLERÍA","ANTOJITOS"];
+  const maxBoxes=28000;
+  const unit=U;
+  function instance(list,c,x,y,z,w,h,d,rot=0){
+    if(list.length>=maxBoxes||Math.min(w,h,d)<=0)return;
     dummy.position.set(x,y,z);dummy.rotation.set(0,rot,0);dummy.scale.set(w,h,d);dummy.updateMatrix();
-    items.push([dummy.matrix.clone(),c]);
+    list.push([dummy.matrix.clone(),c]);
   }
-  for(const b of buildings){
-    const p=b.poly;let area=0;
-    for(let i=0;i<p.length;i++){const a=p[i],q=p[(i+1)%p.length];area+=a[0]*q[1]-q[0]*a[1];}
-    if(Math.abs(area)<.01)continue;
-    const side=area>0?1:-1,h=b.top-.14;
-    for(let i=0;i<p.length;i++){
-      const a=p[i],q=p[(i+1)%p.length],dx=q[0]-a[0],dz=q[1]-a[1],len=Math.hypot(dx,dz);
-      if(len<2.1*U||h<2.2*U)continue;
-      const tx=dx/len,tz=dz/len,nx=side*tz,nz=-side*tx;
-      const mx=(a[0]+q[0])/2,mz=(a[1]+q[1])/2,rot=-Math.atan2(tz,tx);
+  function addBatch(list,geometry,name){
+    if(!list.length){geometry.dispose();return;}
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.88}),list.length);
+    list.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new THREE.Color(c));});
+    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+    mesh.name=name;mesh.receiveShadow=true;group.add(mesh);
+  }
+  const ordered=[...buildings].sort((a,b)=>Math.hypot((a.minX+a.maxX)/2-spawn.x,(a.minZ+a.maxZ)/2-spawn.z)-Math.hypot((b.minX+b.maxX)/2-spawn.x,(b.minZ+b.maxZ)/2-spawn.z));
+  for(const b of ordered){
+    const poly=b.poly,h=b.top-.14;let area=0;
+    for(let i=0;i<poly.length;i++){const a=poly[i],q=poly[(i+1)%poly.length];area+=a[0]*q[1]-q[0]*a[1];}
+    if(Math.abs(area)<.01||h<1.8*unit)continue;
+    const side=area>0?1:-1;
+    // Roof structures sit entirely inside the footprint.
+    const cx=(b.minX+b.maxX)/2,cz=(b.minZ+b.maxZ)/2;
+    if(inside(cx,cz)&&polygonBlocks(cx,cz,poly,0)&&!poly.some((p,i)=>distanceSq(cx,cz,p,poly[(i+1)%poly.length])<(1.2*unit)**2)){
+      instance(boxes,0x9a9389,cx,b.top+.13*unit,cz,1.35*unit,.26*unit,1.35*unit);
+      instance(tanks,0x333b3e,cx,b.top+.72*unit,cz,.91*unit,.92*unit,.91*unit);
+      instance(tanks,0x242a2e,cx,b.top+1.19*unit,cz,1.01*unit,.12*unit,1.01*unit);
+      if(b.id%3===0)instance(boxes,0xb89a7b,cx+.8*unit,b.top+.35*unit,cz, .55*unit,.7*unit,.55*unit);
+    }
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],q=poly[(i+1)%poly.length],dx=q[0]-a[0],dz=q[1]-a[1],len=Math.hypot(dx,dz);
+      if(len<.8*unit)continue;
+      const tx=dx/len,tz=dz/len,nx=side*tz,nz=-side*tx,rot=-Math.atan2(tz,tx);
+      const mx=(a[0]+q[0])/2,mz=(a[1]+q[1])/2;
       if(!inside(mx,mz))continue;
-      const street=roads.some(r=>distanceSq(mx+nx*.8*U,mz+nz*.8*U,r.a,r.b)<(r.width/2+4.0*U)**2&&
-        distanceSq(mx+nx*U,mz+nz*U,r.a,r.b)<distanceSq(mx-nx*U,mz-nz*U,r.a,r.b));
-      if(!street)continue;
-      const count=Math.min(18,Math.max(1,Math.floor(len/(2.8*U)))),step=len/count;
-      const stories=Math.min(4,Math.max(1,Math.floor(h/(2.7*U)+.1)));
-      const paint=palette[Math.abs(b.id+i)%palette.length];
-      function panel(along,y,w,height,depth,color,offset=.015){
-        const x=a[0]+tx*along,z=a[1]+tz*along;
-        part(color,x+nx*offset*U,y,z+nz*offset*U,w*U,height*U,depth*U,rot);
-      }
-      for(let k=0;k<count;k++){
-        const at=(k+.5)*step,x=a[0]+tx*at,z=a[1]+tz*at;
-        if(!inside(x,z)||collide(x+nx*.35*U,z+nz*.35*U,buildings,.12*U))continue;
-        const w=Math.min(1.18,step/U*.65);
-        const shop=(Math.abs(b.id+i*13)%4===0);
-        const door=k===Math.floor(count/2);
-        if(door||shop){
-          const dw=Math.min(shop?2.2:1.05,step/U*.78),dh=Math.min(2.15,h/U-.15);
-          panel(at,.14+dh*U/2,dw+.12,dh+.08,.045,0x74665b);
-          panel(at,.14+dh*U/2,dw,dh,.035,shop?0x737b7c:paint,.042);
-          if(shop){
-            for(let stripe=.25;stripe<dh-.1;stripe+=.34)panel(at,.14+stripe*U,dw,.025,.035,0x515b60,.065);
-            if(h>2.55*U)panel(at,.14+2.38*U,dw+.15,.3,.045,paint,.065);
-          }
-        }else{
-          panel(at,.14+1.62*U,w+.13,1.12,.055,0xc9bca6);
-          panel(at,.14+1.62*U,w,.98,.045,0x344750,.048);
-          panel(at,.14+1.62*U,.045,.98,.045,0x9b9e94,.075);
+      const put=(at,y,w,ht,depth,color,out=0)=>instance(boxes,color,a[0]+tx*at+nx*out*unit,y,a[1]+tz*at+nz*out*unit,w*unit,ht*unit,depth*unit,rot);
+      // Coping and raised parapet follow the roof perimeter, not the bounding box.
+      put(len/2,b.top+.24*unit,len/unit,.48,.20,0xb8aa95,-.10);
+      put(len/2,b.top+.52*unit,len/unit,.10,.28,0x9a9183,-.10);
+      if(len<2.3*unit)continue;
+      const modules=Math.min(24,Math.max(1,Math.round(len/(5.3*unit)))),step=len/modules;
+      for(let j=0;j<modules;j++){
+        const at=(j+.5)*step,x=a[0]+tx*at,z=a[1]+tz*at;
+        if(!inside(x,z)||collide(x+nx*.55*unit,z+nz*.55*unit,buildings,.10*unit))continue;
+        // Test each frontage independently: large OSM footprints can contain
+        // several houses or shops. Avoid facade details in shared interior walls.
+        const near=roads.some(r=>distanceSq(x,z,r.a,r.b)<(r.width/2+12*unit)**2&&distanceSq(x+nx*unit,z+nz*unit,r.a,r.b)<distanceSq(x-nx*unit,z-nz*unit,r.a,r.b));
+        if(!near)continue;
+        const seed=Math.abs(b.id+i*197+j*53),paint=colors[seed%colors.length],trim=trims[seed%trims.length];
+        const w=step/unit,hm=h/unit,stories=Math.max(1,Math.min(5,Math.round(hm/2.95))),fh=hm/stories;
+        const shop=seed%5===0&&w>3.4&&fh>=2.7;
+        const panel=(offset,y,ww,hh,depth,c,out)=>put(at+offset*unit,.14+y*unit,ww,hh,depth,c,out);
+        // Actual projecting stucco wall sections, colored separately by frontage.
+        panel(0,hm/2,w-.035,hm,.18,paint,.03);
+        panel(0,.18,w,.36,.23,trim,.10);
+        panel(0,hm-.12,w,.24,.33,trim,.14);
+        for(const k of [-1,1]){
+          panel(k*(w/2-.11),hm/2,.19,hm,.27,trim,.12);
         }
-        for(let floor=1;floor<stories;floor++){
-          const y=.14+(floor*2.8+1.48)*U;
-          if(y+.65*U>=b.top)break;
-          panel(at,y,w+.15,1.25,.055,0xd1c2aa);
-          panel(at,y,w,1.07,.04,0x3c5159,.048);
-          panel(at,y,.05,1.07,.045,0x969b91,.075);
-          panel(at,y-.61*U,w+.25,.09,.13,0xbcb09b,.04);
+        const doorH=Math.min(2.1,fh-.25);
+        function door(pos,ww){
+          panel(pos,doorH/2,ww+.17,doorH+.12,.22,trim,.16);
+          panel(pos,doorH/2,ww,doorH,.12,seed%2?0x536b69:0x775444,.29);
+          panel(pos,doorH*.5,ww*.78,.075,.05,0x9e8d76,.38);
+          panel(pos+ww*.31,doorH*.48,.085,.08,.08,0xcdb990,.39);
+          panel(pos,.06,ww+.22,.12,.36,0xc0b6a3,.23);
+        }
+        function window(pos,y,ww,hh,bars){
+          panel(pos,y,ww+.22,hh+.20,.24,trim,.18);
+          panel(pos,y,ww,hh,.12,seed%3===0?0x789fa8:0x526e79,.30);
+          panel(pos,y+hh*.26,ww*.92,hh*.30,.015,0xa6bbc0,.37);
+          panel(pos,y-hh/2-.055,ww+.32,.13,.38,0xe0d5bd,.25);
+          panel(pos,y,.065,hh,.09,0x465454,.40);
+          panel(pos,y,ww,.055,.09,0x465454,.40);
+          if(bars)for(let k=-2;k<=2;k++)panel(pos+k*ww/6,y,.035,hh,.05,0x343e3f,.46);
+        }
+        if(shop){
+          const sw=w-.65,sh=Math.min(2.15,fh-.52);
+          panel(0,sh/2,sw+.14,sh+.12,.24,trim,.18);
+          panel(0,sh/2,sw,sh,.14,0x798587,.31);
+          for(let yy=.20;yy<sh-.1;yy+=.22)panel(0,yy,sw,.025,.07,0x4b585c,.41);
+          panel(0,sh+.22,sw,.35,.22,0xe8dbb9,.30);
+          const label=shops[seed%shops.length];
+          if(!signs.has(label))signs.set(label,[]);
+          const signY=.14+(sh+.22)*unit;
+          signs.get(label).push({x:x+nx*.43*unit,y:signY,z:z+nz*.43*unit,w:sw*unit*.96,h:.31*unit,rot:Math.atan2(nx,nz)});
+          if(!collide(x+nx*.95*unit,z+nz*.95*unit,buildings,.15*unit)){
+            panel(0,sh+.42,sw,.10,.90,seed%2?0xb95743:0x3b8582,.78);
+            for(let k=0;k<6;k+=2)panel(-sw/2+(k+.5)*sw/6,sh+.48,sw/6,.025,.90,0xe5d9bb,.78);
+            panel(0,sh+.32,sw,.10,.06,0xf0d5aa,1.20);
+          }
+        }else if(w>=3){
+          door(-w*.28,Math.min(1.02,w*.32));
+          if(seed%4===0&&w>4.6){
+            const gw=Math.min(2.5,w*.48);
+            panel(w*.19,doorH/2,gw,doorH,.19,0x697579,.25);
+            for(let k=1;k<8;k++)panel(w*.19-gw/2+k*gw/8,doorH/2,.055,doorH,.055,0x394a50,.39);
+          }else window(w*.20,Math.min(1.52,fh-.65),Math.min(1.65,w*.43),.95,true);
+        }else if(w>1.3){door(0,Math.min(.94,w*.70));}
+        for(let f=1;f<stories;f++){
+          const yy=f*fh;
+          panel(0,yy,w,.16,.29,trim,.15);
+          if(w>=3.2){
+            for(const off of [-w*.24,w*.24])window(off,yy+fh*.52,Math.min(1.28,w*.36),Math.min(1.15,fh*.45),seed%2===0);
+          }else window(0,yy+fh*.52,Math.min(1.15,w*.66),Math.min(1.10,fh*.45),true);
+          if(seed%3===0&&f===1&&w>3.2&&!collide(x+nx*unit,z+nz*unit,buildings,.15*unit)){
+            const bw=w*.72;
+            panel(0,yy+.08,bw,.18,.92,0xa89b88,.56);
+            panel(0,yy+.89,bw,.07,.07,0x434d51,.99);
+            for(let k=0;k<=7;k++)panel(-bw/2+k*bw/7,yy+.50,.04,.76,.05,0x434d51,.99);
+          }
         }
       }
     }
   }
-  if(!items.length)return;
-  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({roughness:.86}),items.length);
-  items.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new THREE.Color(c));});
-  mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-  mesh.name="Fachadas urbanas estilizadas";mesh.receiveShadow=true;group.add(mesh);
+  addBatch(boxes,new THREE.BoxGeometry(1,1,1),"Casas y comercios CDMX");
+  addBatch(tanks,new THREE.CylinderGeometry(.5,.5,1,12),"Tinacos");
+  for(const [label,entries] of signs){
+    const canvas=document.createElement("canvas");canvas.width=512;canvas.height=64;
+    const ctx=canvas.getContext("2d");if(!ctx)continue;
+    ctx.fillStyle="#e9daba";ctx.fillRect(0,0,512,64);ctx.fillStyle="#24484a";ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="bold 42px sans-serif";ctx.fillText(label,256,32,490);
+    const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+    const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({map:tex,roughness:.9,side:THREE.DoubleSide}),entries.length);
+    entries.forEach((e,i)=>{dummy.position.set(e.x,e.y,e.z);dummy.rotation.set(0,e.rot,0);dummy.scale.set(e.w,e.h,1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
+    mesh.instanceMatrix.needsUpdate=true;group.add(mesh);
+  }
 }
 export function buildRealTepito(scene,data){
   const ways=validate(data),group=new THREE.Group();group.name="Tepito OSM";
@@ -222,7 +290,10 @@ export function buildRealTepito(scene,data){
     const taggedHeight=number(t.height),levels=number(t["building:levels"]);
     const height=Math.min(60,taggedHeight||((levels||((Math.abs(e.id)%3===0)?2:1))*2.95))*U;
     const geo=new THREE.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,curveSegments:1});geo.rotateX(-Math.PI/2);geo.translate(0,.14,0);
-    geos.push(colored(geo,paints[Math.abs(e.id)%paints.length]));
+    const painted=colored(geo,paints[Math.abs(e.id)%paints.length]);
+    const roof=new THREE.Color(0xa7a094),normal=painted.attributes.normal,color=painted.attributes.color;
+    for(let i=0;i<normal.count;i++)if(normal.getY(i)>.8)color.setXYZ(i,roof.r,roof.g,roof.b);
+    geos.push(painted);
     buildings.push({id:e.id,minX,maxX,minZ,maxZ,top:.14+height,poly});
   }
   if(!buildings.length||!roads.length)throw Error("El plano no contiene geometría suficiente");
@@ -236,7 +307,7 @@ export function buildRealTepito(scene,data){
   const blocks=new THREE.Mesh(mergeColored(geos),buildingMat);blocks.castShadow=true;blocks.receiveShadow=true;group.add(blocks);
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(bounds.maxX-bounds.minX+4,bounds.maxZ-bounds.minZ+4),new THREE.MeshStandardMaterial({color:0xa7a39a,roughness:1}));
   ground.rotation.x=-Math.PI/2;ground.position.set((bounds.minX+bounds.maxX)/2,.09,(bounds.minZ+bounds.maxZ)/2);ground.receiveShadow=true;group.add(ground);
-  addStreetFacades(group,buildings,roads);
+  addStreetFacades(group,buildings,roads,spawn);
   scene.add(group);
   function move(p,v,dt){
     const x=THREE.MathUtils.clamp(p.x+v.x*dt,bounds.minX,bounds.maxX);
@@ -244,7 +315,7 @@ export function buildRealTepito(scene,data){
     const z=THREE.MathUtils.clamp(p.z+v.z*dt,bounds.minZ,bounds.maxZ);
     if(!collide(p.x,z,buildings))p.z=z;else v.z=0;
   }
-  function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});}
+  function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});}
   return {group,buildings,roads,spawn,move,dispose};
 }
 export function drawRealMap(g,world,position){
