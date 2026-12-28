@@ -1,4 +1,15 @@
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+let THREE;
+try {
+  THREE = await import("https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js");
+} catch (primaryError) {
+  try {
+    THREE = await import("https://unpkg.com/three@0.160.0/build/three.module.js");
+  } catch (fallbackError) {
+    const loading = document.querySelector("#loading");
+    if (loading) loading.textContent = "No se pudo cargar el motor 3D. Revisa tu conexión e inténtalo de nuevo.";
+    throw fallbackError;
+  }
+}
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
