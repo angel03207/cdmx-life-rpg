@@ -13,22 +13,40 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(root.clientWidth, root.clientHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 root.prepend(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x59634c, 2));
-const sun = new THREE.DirectionalLight(0xffedcf, 2.2);
+// Warm daylight and cooler fill retain clothing colors and give the face depth.
+scene.add(new THREE.HemisphereLight(0xe3f2ff, 0x82766c, 1.65));
+const fillLight = new THREE.DirectionalLight(0xc1dcff, .55);
+fillLight.position.set(12, 9, -16);
+scene.add(fillLight);
+const sun = new THREE.DirectionalLight(0xffe7c5, 2.35);
 sun.position.set(-25, 40, 20);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -35;
-sun.shadow.camera.right = 35;
-sun.shadow.camera.top = 35;
-sun.shadow.camera.bottom = -35;
-sun.shadow.bias = -0.00015;
-scene.add(sun);
+sun.shadow.camera.left = -21;
+sun.shadow.camera.right = 21;
+sun.shadow.camera.top = 21;
+sun.shadow.camera.bottom = -21;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 105;
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.00012;
+sun.shadow.normalBias = .018;
+scene.add(sun, sun.target);
+// Follow the player in snapped increments, keeping local shadow resolution
+// without increasing the shadow-map size or GPU memory.
+let shadowX=Infinity, shadowZ=Infinity;
+function updateLocalShadows(position){
+  const x=Math.round(position.x/.5)*.5, z=Math.round(position.z/.5)*.5;
+  if(x===shadowX && z===shadowZ)return;
+  shadowX=x;shadowZ=z;
+  sun.target.position.set(x,0,z);
+  sun.position.set(x-25,40,z+20);
+}
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x667b62 }));
 ground.rotation.x = -Math.PI / 2;
@@ -686,6 +704,62 @@ function fitBackwardCap(holder, model) {
 // Optional Meshy assets. Activate with ?hero=meshy after exporting all files.
 // The current local rig remains the default until the Meshy GLBs are available.
 const meshyAssetURL=name=>new URL("../assets/"+name,import.meta.url).href;
+// Soften the shading of imported low-poly meshes without moving vertices,
+// changing UVs, touching skin weights, or rounding sharp clothing edges.
+function polishImportedHero(model){
+  const cache=new Map();
+  const materialCache=new Map();
+  model.traverse(mesh=>{
+    if(!mesh.isMesh || !mesh.geometry)return;
+    const geometry=mesh.geometry;
+    const p=geometry.getAttribute("position"), n=geometry.getAttribute("normal");
+    if(!p || !n || p.count!==n.count || p.count>150000)return;
+    if(!cache.has(geometry)){
+      const bounds=geometry.boundingBox || new THREE.Box3().setFromBufferAttribute(p);
+      const size=bounds.getSize(new THREE.Vector3()).length();
+      const epsilon=Math.max(size*1e-6,1e-8);
+      const buckets=new Map(), original=new Float32Array(n.count*3);
+      for(let i=0;i<n.count;i++){
+        const key=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>Math.round(v/epsilon)).join(",");
+        if(!buckets.has(key))buckets.set(key,[]);
+        buckets.get(key).push(i);
+        original.set([n.getX(i),n.getY(i),n.getZ(i)],i*3);
+      }
+      const result=original.slice();
+      // Adjacent normals differing by more than 45 degrees stay distinct.
+      const cutoff=Math.cos(Math.PI/4);
+      const base=new THREE.Vector3(), neighbor=new THREE.Vector3(), sum=new THREE.Vector3();
+      for(const ids of buckets.values()){
+        if(ids.length<2 || ids.length>32)continue;
+        for(const i of ids){
+          base.fromArray(original,i*3).normalize();
+          sum.copy(base);
+          for(const j of ids){
+            if(i===j)continue;
+            neighbor.fromArray(original,j*3).normalize();
+            if(base.dot(neighbor)>=cutoff)sum.add(neighbor);
+          }
+          if(sum.lengthSq()>1e-10)base.lerp(sum.normalize(),.75).normalize().toArray(result,i*3);
+        }
+      }
+      const polished=geometry.clone();
+      polished.setAttribute("normal",new THREE.BufferAttribute(result,3));
+      cache.set(geometry,polished);
+    }
+    mesh.geometry=cache.get(geometry);
+    const polishMaterial=material=>{
+      if(!material || !material.flatShading)return material;
+      if(!materialCache.has(material)){
+        const copy=material.clone();
+        copy.flatShading=false;
+        copy.needsUpdate=true;
+        materialCache.set(material,copy);
+      }
+      return materialCache.get(material);
+    };
+    mesh.material=Array.isArray(mesh.material)?mesh.material.map(polishMaterial):polishMaterial(mesh.material);
+  });
+}
 async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("hero")==="meshy", localBuffer=null){
   try {
     const loader=new GLTFLoader();
@@ -710,6 +784,8 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     let rigged=false;
     model.traverse(o=>{if(o.isSkinnedMesh)rigged=true;if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;}});
     if(!rigged)throw new Error("Hero lacks a skinned mesh");
+    // The original GLB remains intact in local storage.
+    try{polishImportedHero(model);}catch(error){console.warn("CDMX: optional visual polish skipped",error);}
     const holder=new THREE.Group();
     holder.name="hero.V6";
     const scale=2.60/size.y;
@@ -981,6 +1057,7 @@ function animate() {
   aim.copy(target);
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
+  updateLocalShadows(player.position);
   renderer.render(scene,camera);
 }
 animate();
@@ -990,5 +1067,5 @@ addEventListener("resize", () => {
   camera.aspect = root.clientWidth / Math.max(1,root.clientHeight);
   camera.updateProjectionMatrix();
   renderer.setSize(root.clientWidth, root.clientHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 });
