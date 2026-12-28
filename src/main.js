@@ -139,12 +139,22 @@ const desiredCamera = new THREE.Vector3();
 function animate() {
   requestAnimationFrame(animate);
   const delta = Math.min(clock.getDelta(), 0.04);
-  const inputLength = Math.hypot(moveX, moveY);
-  if (inputLength > 0.08) {
-    const forward = new THREE.Vector3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
-    const right = new THREE.Vector3(forward.z, 0, -forward.x);
-    const direction = right.multiplyScalar(moveX).add(forward.multiplyScalar(moveY)).normalize();
-    player.position.addScaledVector(direction, 5 * delta);
+  // Dead zone prevents tiny touch movements from drifting the character.
+  const inputX = Math.abs(moveX) < 0.08 ? 0 : moveX;
+  const inputY = Math.abs(moveY) < 0.08 ? 0 : moveY;
+  const inputLength = Math.hypot(inputX, inputY);
+
+  if (inputLength > 0) {
+    // Movement is relative to the camera: pushing up always moves toward the view.
+    const cameraForward = new THREE.Vector3(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
+    const cameraRight = new THREE.Vector3(Math.cos(cameraYaw), 0, -Math.sin(cameraYaw));
+    const direction = cameraRight.multiplyScalar(inputX)
+      .add(cameraForward.multiplyScalar(-inputY))
+      .normalize();
+
+    // Keep joystick pressure as walking speed instead of making every touch full speed.
+    const strength = Math.min(inputLength, 1);
+    player.position.addScaledVector(direction, 5 * strength * delta);
     player.rotation.y = Math.atan2(direction.x, direction.z);
     status.textContent = "Caminando por CDMX";
   } else {
