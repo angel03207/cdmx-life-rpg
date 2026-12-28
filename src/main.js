@@ -174,7 +174,7 @@ characterPart(new THREE.CapsuleGeometry(0.16,0.17,4,10), shirtMat, 0.43,1.69,0);
 // Costuras discretas del cuello y dobladillo.
 const collarMat = new THREE.MeshStandardMaterial({color:0xd4d0c7,roughness:0.95});
 const collar = characterPart(new THREE.TorusGeometry(0.135,0.018,6,20),collarMat,0,1.91,0.02);
-collar.rotation.x=Math.PI/2;
+collar.rotation.x=0;
 
 // Shoulder pivots let the arms swing naturally while walking.
 const leftArm = new THREE.Group(); leftArm.position.set(-0.42, 1.78, 0); player.add(leftArm);
@@ -184,7 +184,7 @@ for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
   characterPart(new THREE.SphereGeometry(0.115, 12, 10), skinMat, side * 0.12, -0.69, 0.08, arm);
   for (const y of [-0.43,-0.52]) {
     const tattoo = characterPart(new THREE.TorusGeometry(0.126, 0.014, 5, 18), inkMat, side * 0.085, y, 0.055, arm);
-    tattoo.rotation.x = Math.PI / 2;
+    tattoo.rotation.x = 0;
   }
   // Small angular tattoo marks on the forearm.
   for (let i=0;i<3;i++) characterPart(new THREE.BoxGeometry(0.025,0.07,0.012), inkMat, side * (0.11 + i*0.025), -0.28, 0.13, arm);
@@ -221,15 +221,29 @@ characterPart(new THREE.CylinderGeometry(0.27,0.29,0.16,20), capMat, 0, 0.22, 0,
 characterPart(new THREE.SphereGeometry(0.255,18,10,0,Math.PI*2,0,Math.PI/2), capMat, 0, 0.28, 0, head);
 characterPart(new THREE.BoxGeometry(0.32,0.035,0.2), capMat, 0, 0.21, -0.31, head);
 characterPart(new THREE.BoxGeometry(0.16,0.035,0.045), silverMat, 0, 0.2, -0.28, head);
+// Small front closure and stitched panels make the cap read clearly as backward.
+characterPart(new THREE.BoxGeometry(0.15,0.045,0.035), darkMat, 0, 0.18, 0.275, head);
+characterPart(new THREE.BoxGeometry(0.055,0.055,0.018), silverMat, 0, 0.18, 0.298, head);
+characterPart(new THREE.SphereGeometry(0.025,8,6), silverMat, 0, 0.365, 0.015, head);
+// Discreet shirt emblem and seam details.
+characterPart(new THREE.BoxGeometry(0.075,0.09,0.018), seamMat, -0.19, 1.62, 0.365);
+characterPart(new THREE.BoxGeometry(0.018,0.055,0.012), silverMat, -0.19, 1.62, 0.38);
 // Detalle de panel y costuras en la gorra colocada hacia atrás.
 characterPart(new THREE.BoxGeometry(0.025,0.12,0.018),silverMat,0,0.3,-0.18,head);
 characterPart(new THREE.BoxGeometry(0.12,0.025,0.02),silverMat,0,0.27,-0.18,head);
 
 // Chain and cross pendant.
 const chain = characterPart(new THREE.TorusGeometry(0.19,0.018,6,28,Math.PI), silverMat, 0, 1.91, 0.22);
-chain.rotation.x = Math.PI/2;
+chain.rotation.x = 0;
 characterPart(new THREE.BoxGeometry(0.035,0.13,0.025), silverMat, 0, 1.78, 0.3);
 characterPart(new THREE.BoxGeometry(0.09,0.03,0.025), silverMat, 0, 1.81, 0.3);
+// A few visible tattoo strokes on the outer forearms.
+for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
+  for (let i=0;i<4;i++) {
+    const mark = characterPart(new THREE.BoxGeometry(0.035,0.09,0.018), inkMat, side*(0.17+i*0.018), -0.12-(i%2)*0.08, 0.105, arm);
+    mark.rotation.z = side * -0.28;
+  }
+}
 for (let i=0;i<3;i++) characterPart(new THREE.BoxGeometry(0.025,0.07,0.012), inkMat, -0.06+i*0.06, 2.02, 0.12);
 player.position.set(0,0,5);
 scene.add(player);
