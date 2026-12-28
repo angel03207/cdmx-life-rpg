@@ -358,7 +358,8 @@ function addUrbanDetails(group,buildings,roads,spawn){
   batch(cylinders,new THREE.CylinderGeometry(.5,.5,1,8),"Postes, cableado y mobiliario");
   return solids;
 }
-\nexport function buildRealTepito(scene,data){
+
+export function buildRealTepito(scene,data){
   const ways=validate(data),group=new THREE.Group();group.name="Tepito OSM";
   const buildings=[],roads=[],geos=[],roadGeos=[],walkGeos=[],candidates=[];
   const paints=[0xcab99b,0xd5c0ad,0xb7b8a7,0xc68c76,0x93a6a7,0xd1c9a4,0xbba6a3];
