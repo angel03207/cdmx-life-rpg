@@ -633,6 +633,18 @@ scene.add(player);
 let heroMixer=null, heroActions={}, heroModel=null;
 let heroWeights={idle:1,walk:0,run:0};
 let heroProportions=null;
+let heroCap=null;
+let capPreference=new URLSearchParams(location.search).get("gorra")==="1";
+try{
+  if(!new URLSearchParams(location.search).has("gorra"))capPreference=localStorage.getItem("cdmx-backward-cap")==="1";
+}catch(error){}
+let capButton=null;
+function syncCapButton(){
+  if(!capButton)return;
+  capButton.hidden=!heroCap;
+  capButton.textContent=heroCap?.visible?"Quitar gorra":"Poner gorra";
+  capButton.setAttribute("aria-pressed",String(!!heroCap?.visible));
+}
 let heroState="Cargando modelo V6…";
 const oldCharacterParts=player.children.slice();
 // Hide skin underneath the old outfit to prevent visible intersections.
@@ -641,6 +653,15 @@ const heroAssetURL=new URL("../assets/hero-base.glb",import.meta.url).href;
 
 // V7: original urban accessory, fitted to the imported head in rest pose.
 // Coordinates are measured after normalizing the imported character's height.
+function hasNamedHeadwear(model){
+  let found=false;
+  model.traverse(o=>{
+    if(!o.isMesh)return;
+    const names=[o.name,...(Array.isArray(o.material)?o.material:[o.material]).map(m=>m?.name||"")];
+    if(names.some(n=>/(?:^|[^a-z])(?:cap|hat|gorra|headwear|baseballcap|snapback)(?:[^a-z]|$)/i.test(n)))found=true;
+  });
+  return found;
+}
 function fitBackwardCap(holder, model) {
   holder.updateMatrixWorld(true);
   let headBone=null;
@@ -913,10 +934,12 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     const center=box.getCenter(new THREE.Vector3());
     model.position.add(new THREE.Vector3(-center.x*scale,-box.min.y*scale,-center.z*scale));
     holder.add(model);
-    let capReady=false;
-    // Meshy already includes its cap and clothes in the exported mesh.
-    if(!useMeshy && !localBuffer){
-      try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
+    let capReady=false, nextCap=null;
+    // Never automatically overlay headwear on a user model. If named
+    // headwear exists, preserve it. Baked-in headwear may be undetectable.
+    if(!localBuffer&&!useMeshy){
+      try{nextCap=fitBackwardCap(holder,model);capReady=true;}
+      catch(error){console.warn("CDMX: base cap skipped",error);}
     }
     // Apply proportions only to user-imported or Meshy models. The original
     // built-in character already has its own human anatomy proportions.
@@ -929,6 +952,12 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     if(localBuffer||useMeshy){
       try{nextProportions=prepareHeroProportions(model,holder);}
       catch(error){console.warn("CDMX: optional anatomy adjustment skipped",error);}
+    }
+    if((localBuffer||useMeshy)&&!hasNamedHeadwear(model)){
+      try{
+        nextCap=fitBackwardCap(holder,model);
+        nextCap.visible=capPreference;
+      }catch(error){console.warn("CDMX: imported cap fitting skipped",error);}
     }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
@@ -967,6 +996,8 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
     heroModel=holder;heroMixer=mixer;heroProportions=nextProportions;
+    heroCap=nextCap;
+    syncCapButton();
     applyHeroProportions(heroProportions);
     heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     if(heroProportions)heroState+=" · Anatomía";
@@ -1041,6 +1072,19 @@ Object.assign(heroButton.style,{position:"absolute",top:"calc(env(safe-area-inse
 heroButton.addEventListener("pointerdown",e=>e.stopPropagation());
 heroButton.addEventListener("click",()=>heroPicker.click());
 root.append(heroPicker,heroButton);
+capButton=document.createElement("button");
+capButton.id="toggle-hero-cap";capButton.type="button";capButton.hidden=true;
+Object.assign(capButton.style,{position:"absolute",top:"calc(env(safe-area-inset-top, 0px) + 52px)",right:"calc(env(safe-area-inset-right, 0px) + 12px)",zIndex:"50",padding:"8px 12px",background:"#182331",color:"#fff",border:"1px solid #aab8c9",borderRadius:"10px",font:"600 12px system-ui",touchAction:"manipulation"});
+capButton.addEventListener("pointerdown",e=>e.stopPropagation());
+capButton.addEventListener("click",()=>{
+  if(!heroCap)return;
+  heroCap.visible=!heroCap.visible;
+  capPreference=heroCap.visible;
+  try{localStorage.setItem("cdmx-backward-cap",capPreference?"1":"0");}catch(error){}
+  syncCapButton();
+});
+root.append(capButton);
+syncCapButton();
 async function restoreLocalHero(){
   try{
     const saved=await heroStorage("readonly",store=>store.get("hero"));
@@ -1112,7 +1156,7 @@ let lookPointerId = null;
 let lastLookX = 0;
 let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
-  if (lookPointerId!==null || event.target.closest("#joystick, #look")) return;
+  if (lookPointerId!==null || event.target.closest("#joystick, #look, #import-hero, #toggle-hero-cap")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
   lastLookY = event.clientY;
