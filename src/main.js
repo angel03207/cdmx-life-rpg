@@ -95,6 +95,7 @@ const lookButton = document.querySelector("#look");
 const status = document.querySelector("#status");
 let moveX = 0, moveY = 0, pointerId = null;
 let cameraYaw = 0;
+let cameraPitch = 0;
 const joyRadius = 34;
 
 function updateJoystick(event) {
@@ -126,17 +127,22 @@ lookButton.addEventListener("click", () => { cameraYaw = 0; });
 // Drag on the open screen to rotate the third-person camera.
 let lookPointerId = null;
 let lastLookX = 0;
+let lastLookY = 0;
 root.addEventListener("pointerdown", event => {
   if (event.target.closest("#joystick, #look")) return;
   lookPointerId = event.pointerId;
   lastLookX = event.clientX;
+  lastLookY = event.clientY;
   root.setPointerCapture(lookPointerId);
 });
 root.addEventListener("pointermove", event => {
   if (event.pointerId !== lookPointerId) return;
   const deltaX = event.clientX - lastLookX;
+  const deltaY = event.clientY - lastLookY;
   cameraYaw -= deltaX * 0.006;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.006, -0.5, 0.65);
   lastLookX = event.clientX;
+  lastLookY = event.clientY;
 });
 function stopLooking(event) {
   if (event.pointerId !== lookPointerId) return;
@@ -171,7 +177,12 @@ function animate() {
   } else {
     status.textContent = "Explorando la ciudad";
   }
-  const behind = new THREE.Vector3(Math.sin(cameraYaw) * 8, 5.2, Math.cos(cameraYaw) * 8);
+  const horizontalDistance = 8 * Math.cos(cameraPitch);
+  const behind = new THREE.Vector3(
+    Math.sin(cameraYaw) * horizontalDistance,
+    5.2 - 8 * Math.sin(cameraPitch),
+    Math.cos(cameraYaw) * horizontalDistance
+  );
   desiredCamera.copy(player.position).add(new THREE.Vector3(0, 2.2, 0)).add(behind);
   camera.position.lerp(desiredCamera, 1 - Math.pow(0.001, delta));
   camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
