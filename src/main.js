@@ -124,7 +124,7 @@ for (let x = -45; x <= 45; x += 18) {
   }
 }
 
-// Protagonista CDMX: personaje low-poly con ropa, rostro y extremidades articuladas.
+// Protagonista CDMX: humanoide con esqueleto, piel y ropa independientes.
 const player = new THREE.Group();
 // Lightweight, repeatable textures generated locally, without downloads.
 function characterTexture(size, paint) {
@@ -218,81 +218,169 @@ function profilePart(points, depth, material, x, y, z, parent = player) {
 const denimDark = new THREE.MeshStandardMaterial({color:0x647781, roughness:0.98});
 const denimThread = new THREE.MeshStandardMaterial({color:0xb5bec0, roughness:1});
 const soleMat = new THREE.MeshStandardMaterial({color:0xd6d4cc, roughness:0.92});
-// Articulated, tapered denim legs with separate knees and ankles.
-const leftLeg = new THREE.Group(), rightLeg = new THREE.Group();
-const knees = [], ankles = [], elbows = [];
+// HUMANOID V2: anatomy, skeleton, skin and outfit are independent layers.
+// All meshes are generated locally, with no external model or paid asset.
+const leftLeg = new THREE.Bone(), rightLeg = new THREE.Bone();
+const leftArm = new THREE.Bone(), rightArm = new THREE.Bone();
+const knees = [], ankles = [], elbows = [], wrists = [];
+const pelvis = new THREE.Bone(); pelvis.name="pelvis"; player.add(pelvis);
+const bones=[pelvis], bodyMeshes=[], outfitMeshes=[], bindings=[];
+function attachBone(bone,parent,x,y,z,name) {
+  bone.position.set(x,y,z); bone.name=name; parent.add(bone); bones.push(bone); return bone;
+}
 const stitchMat = new THREE.MeshStandardMaterial({color:0x8b9aa2,roughness:1});
 function cord(points, radius, mat, parent=player) {
   const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
   return characterPart(new THREE.TubeGeometry(path,Math.max(8,points.length*3),radius,5,false),mat,0,0,0,parent);
 }
-for(const [leg,side] of [[leftLeg,-1],[rightLeg,1]]) {
-  leg.position.set(side*0.145,1.24,0); player.add(leg);
-  profilePart([[0,-0.58],[0.119,-0.58],[0.135,-0.49],[0.148,-0.28],[0.164,-0.10],[0.163,0.045],[0,0.07]],0.83,pantsMat,0,0,0,leg);
-  const knee=new THREE.Group(); knee.position.y=-0.54; leg.add(knee); knees.push(knee);
-  profilePart([[0,-0.55],[0.104,-0.55],[0.119,-0.50],[0.112,-0.45],[0.126,-0.35],[0.132,-0.23],[0.122,-0.09],[0.131,0.015],[0,0.06]],0.85,pantsMat,0,0,0,knee);
-  cord([[side*.15,-.03,0],[side*.145,-.25,0],[side*.121,-.50,0]],.0035,stitchMat,leg);
-  cord([[side*.122,0,0],[side*.124,-.22,0],[side*.105,-.5,0]],.0035,stitchMat,knee);
-  const ankle=new THREE.Group(); ankle.position.y=-.54; knee.add(ankle); ankles.push(ankle);
-  // Layered sole, rounded toe, heel counter, tongue, lace and side panel.
-  ovalPart(.108,.035,.199,soleMat,0,-.125,.064,ankle);
-  ovalPart(.106,.066,.192,shoeMat,0,-.082,.067,ankle);
-  ovalPart(.096,.068,.087,shoeMat,0,-.052,-.025,ankle);
-  ovalPart(.068,.025,.09,shoeMat,0,-.018,.043,ankle);
+const collarMat = new THREE.MeshStandardMaterial({color:0xd4d0c7,roughness:0.95});
+const clamp01 = x=>Math.max(0,Math.min(1,x));
+function blendAt(y,pivot,width) {
+  const t=clamp01((y-pivot+width)/(2*width)); return t*t*(3-2*t);
+}
+// Each section is a smooth elliptical cross section [height, width, depth, centerX, centerZ].
+// Linear interpolation between dense, anatomical rings avoids separate cylinder joints.
+function humanSurface(name,rings,material,weightFn,layer,segments=24) {
+  const pos=[],uv=[],indices=[],weights=[],joints=[];
+  const bottom=rings[0][0], top=rings[rings.length-1][0];
+  for(let i=0;i<rings.length;i++){
+    const [y,rx,rz,cx=0,cz=0]=rings[i];
+    const [a,b,t]=weightFn(y);
+    for(let j=0;j<=segments;j++){
+      const theta=2*Math.PI*j/segments;
+      pos.push(cx+rx*Math.cos(theta),y,cz+rz*Math.sin(theta));
+      uv.push(j/segments,(y-bottom)/(top-bottom));
+      joints.push(a,b,0,0); weights.push(t,1-t,0,0);
+      if(i<rings.length-1&&j<segments){
+        const p=i*(segments+1)+j,q=p+segments+1;
+        indices.push(p,q,p+1,p+1,q,q+1);
+      }
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geo.setAttribute("skinIndex",new THREE.Uint16BufferAttribute(joints,4));
+  geo.setAttribute("skinWeight",new THREE.Float32BufferAttribute(weights,4));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  // Average the UV seam normals; the texture seam does not split lighting.
+  const normal=geo.attributes.normal;
+  for(let i=0;i<rings.length;i++){
+    const a=i*(segments+1),b=a+segments;
+    const v=new THREE.Vector3(normal.getX(a)+normal.getX(b),normal.getY(a)+normal.getY(b),normal.getZ(a)+normal.getZ(b)).normalize();
+    normal.setXYZ(a,v.x,v.y,v.z);normal.setXYZ(b,v.x,v.y,v.z);
+  }
+  normal.needsUpdate=true;
+  const mesh=new THREE.SkinnedMesh(geo,material);
+  mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;
+  player.add(mesh);bindings.push(mesh);layer.push(mesh);return mesh;
+}
+function scaledRings(rings,factor) {
+  return rings.map(([y,x,z,cx=0,cz=0])=>[y,x*factor,z*factor,cx,cz]);
+}
+const fixed=()=>[0,0,1];
+// Chest, rib cage, waist and hips: one sculpted base surface.
+const torso=[
+  [1.15,.07,.09],[1.19,.20,.135],[1.25,.25,.16],
+  [1.33,.255,.163],[1.43,.239,.149],[1.55,.229,.147],
+  [1.66,.248,.162,0,.009],[1.77,.28,.184,0,.014],
+  [1.88,.31,.185,0,.009],[1.96,.319,.168],[2.02,.28,.146],
+  [2.075,.20,.117],[2.115,.106,.093],[2.15,.093,.086]
+];
+humanSurface("body.torso",torso,skinMat,fixed,bodyMeshes,32);
+const shirt=[
+  [1.365,.252,.17],[1.39,.254,.17],[1.46,.246,.164],
+  [1.55,.245,.166],[1.66,.267,.181,0,.009],
+  [1.77,.299,.2,0,.014],[1.88,.328,.201,0,.009],
+  [1.96,.335,.184],[2.02,.292,.158],[2.075,.204,.13],
+  [2.118,.117,.103]
+];
+humanSurface("outfit.shirt",shirt,shirtMat,fixed,outfitMeshes,32);
+humanSurface("outfit.jeans.waist",[
+  [1.15,.075,.10],[1.18,.202,.153],[1.24,.269,.181],[1.31,.274,.184],
+  [1.38,.266,.178],[1.415,.257,.169]
+],pantsMat,fixed,outfitMeshes,32);
+humanSurface("outfit.belt",[[1.377,.268,.181],[1.414,.265,.175]],darkMat,fixed,outfitMeshes,32);
+characterPart(new THREE.BoxGeometry(.074,.036,.014),silverMat,0,1.396,.183);
+const collar=characterPart(new THREE.TorusGeometry(.111,.012,8,32),collarMat,0,2.115,0);
+collar.rotation.x=Math.PI/2;collar.scale.y=.91;
+// Neck belongs to the skin layer and overlaps the head naturally.
+humanSurface("body.neck",[[2.075,.106,.093],[2.14,.093,.086],[2.23,.092,.085],[2.29,.112,.098]],tattooMat,fixed,bodyMeshes);
+for(const [leg,side] of [[leftLeg,-1],[rightLeg,1]]){
+  const suffix=side<0?"left":"right";
+  attachBone(leg,pelvis,side*.145,1.27,0,"hip."+suffix);
+  const knee=attachBone(new THREE.Bone(),leg,0,-.57,0,"knee."+suffix);knees.push(knee);
+  const ankle=attachBone(new THREE.Bone(),knee,0,-.54,0,"ankle."+suffix);ankles.push(ankle);
+  const hipIndex=bones.indexOf(leg),kneeIndex=bones.indexOf(knee);
+  const weight=y=>[hipIndex,kneeIndex,blendAt(y,.70,.18)];
+  const rings=[
+    [.17,.087,.083,side*.145],[.22,.093,.09,side*.145],
+    [.32,.104,.104,side*.145],[.43,.124,.122,side*.145,-.009],
+    [.53,.127,.12,side*.145,-.013],[.63,.115,.105,side*.145],
+    [.70,.116,.109,side*.145,.007],[.78,.126,.124,side*.145],
+    [.91,.151,.146,side*.145],[1.04,.163,.154,side*.145],
+    [1.16,.161,.154,side*.145],[1.28,.135,.139,side*.145],
+    [1.32,.095,.101,side*.145]
+  ];
+  humanSurface("body.leg."+suffix,scaledRings(rings,.87),skinMat,weight,bodyMeshes);
+  humanSurface("outfit.jeans."+suffix,rings,pantsMat,weight,outfitMeshes);
+  // Shoes attach to ankle bones, separate from the base body.
+  ovalPart(.105,.035,.195,soleMat,0,-.125,.062,ankle);
+  ovalPart(.103,.067,.189,shoeMat,0,-.085,.066,ankle);
+  ovalPart(.095,.067,.086,shoeMat,0,-.052,-.025,ankle);
+  ovalPart(.066,.025,.09,shoeMat,0,-.018,.042,ankle);
   for(let k=0;k<4;k++){
     const z=.018+k*.025;
     cord([[-.045,-.024-k*.006,z],[0,-.014-k*.006,z+.006],[.045,-.024-k*.006,z]],.0045,soleMat,ankle);
   }
   for(const a of [-1,1]){
-    cord([[a*.098,-.069,-.041],[a*.105,-.073,.019],[a*.102,-.081,.091]],.009,greenMat,ankle);
-    cord([[a*.102,-.115,-.055],[a*.107,-.115,.04],[a*.097,-.115,.16]],.003,shoeMat,ankle);
+    cord([[a*.095,-.069,-.041],[a*.102,-.073,.019],[a*.099,-.081,.091]],.008,greenMat,ankle);
   }
 }
-
-// Waist, belt and fitted white T-shirt.
-profilePart([[0,.91],[.195,.91],[.265,.99],[.27,1.10],[.259,1.16],[0,1.16]],.76,pantsMat,0,0,0);
-profilePart([[.259,1.105],[.271,1.105],[.271,1.149],[.259,1.149]],.77,darkMat,0,0,0);
-characterPart(new THREE.BoxGeometry(.073,.043,.012),silverMat,0,1.127,.211);
-for(const side of [-1,1]){
-  cord([[side*.18,1.103,.145],[side*.15,1.045,.181],[side*.10,1.017,.196]],.0045,stitchMat);
-  characterPart(new THREE.BoxGeometry(.019,.062,.012),pantsMat,side*.17,1.127,.17);
-}
-profilePart([[0,1.10],[0.254,1.10],[0.261,1.13],[0.251,1.18],[0.25,1.30],[0.27,1.45],[0.304,1.59],[0.335,1.72],[0.32,1.81],[0.23,1.89],[0.128,1.94],[0,1.94]],0.67,shirtMat,0,0,0);
-characterPart(new THREE.CylinderGeometry(0.102, 0.119, 0.21, 24), tattooMat, 0, 2.0, 0);
-// Mangas cortas blancas para que la camiseta tenga silueta de playera real.
-// Sleeves are attached to the animated arm pivots below.
-// Costuras discretas del cuello y dobladillo.
-const collarMat = new THREE.MeshStandardMaterial({color:0xd4d0c7,roughness:0.95});
-const collar = characterPart(new THREE.TorusGeometry(0.135,0.018,6,20),collarMat,0,1.91,0.02);
-collar.rotation.x=Math.PI/2;
-
-// Shoulder pivots let the arms swing naturally while walking.
-const leftArm = new THREE.Group(); leftArm.position.set(-0.315, 1.75, 0); player.add(leftArm);
-const rightArm = new THREE.Group(); rightArm.position.set(0.315, 1.75, 0); player.add(rightArm);
-for (const [arm, side] of [[leftArm,-1],[rightArm,1]]) {
-  arm.rotation.z=side*0.085;
-  const sleeve = profilePart([[0,-.218],[.099,-.218],[.115,-.19],[.124,-.11],[.118,-.035],[.09,.035],[0,.055]],.95,shirtMat,side*.025,0,0,arm);
-  sleeve.rotation.z=side*.08;
-  const armMaterial=side===1?tattooMat:skinMat;
-  profilePart([[0,-.405],[.064,-.405],[.082,-.34],[.092,-.27],[.095,-.18],[.088,-.12],[0,-.10]],.86,armMaterial,side*.035,0,0,arm);
-  const elbow=new THREE.Group(); elbow.position.set(side*.035,-.375,0); arm.add(elbow); elbows.push(elbow);
-  profilePart([[0,-.33],[.042,-.33],[.05,-.28],[.07,-.18],[.078,-.10],[.065,0],[0,.045]],.86,armMaterial,0,0,0,elbow);
-  ovalPart(.047,.064,.031,skinMat,0,-.369,.007,elbow);
+for(const [arm,side] of [[leftArm,-1],[rightArm,1]]){
+  const suffix=side<0?"left":"right";
+  attachBone(arm,pelvis,side*.318,1.963,0,"shoulder."+suffix);
+  const elbow=attachBone(new THREE.Bone(),arm,side*.065,-.403,0,"elbow."+suffix);elbows.push(elbow);
+  const wrist=attachBone(new THREE.Bone(),elbow,side*.015,-.328,0,"wrist."+suffix);wrists.push(wrist);
+  const ai=bones.indexOf(arm),ei=bones.indexOf(elbow);
+  const weight=y=>[ai,ei,blendAt(y,1.56,.125)];
+  const rings=[
+    [1.225,.045,.043,side*.398],[1.28,.048,.047,side*.398],
+    [1.35,.061,.058,side*.395],[1.43,.077,.071,side*.392],
+    [1.50,.075,.073,side*.388],[1.56,.066,.064,side*.383],
+    [1.63,.079,.076,side*.368],[1.71,.093,.089,side*.35,.005],
+    [1.79,.096,.09,side*.335,.008],[1.87,.105,.102,side*.328],
+    [1.95,.105,.10,side*.318],[2.015,.075,.075,side*.306],[2.04,.025,.033,side*.303]
+  ];
+  const armMat=side===1?tattooMat:skinMat;
+  humanSurface("body.arm."+suffix,rings,armMat,weight,bodyMeshes);
+  humanSurface("outfit.sleeve."+suffix,[
+    [1.735,.106,.105,side*.35],[1.76,.112,.107,side*.345],
+    [1.84,.12,.115,side*.33],[1.93,.12,.113,side*.318],
+    [2.015,.087,.083,side*.306],[2.05,.038,.043,side*.294]
+  ],shirtMat,weight,outfitMeshes);
+  // Palm and fingers are attached to the wrist, not floating beside the arm.
+  ovalPart(.045,.057,.029,skinMat,0,-.052,.004,wrist);
   for(let i=0;i<4;i++){
-    const finger=ovalPart(.011,.032-Math.abs(i-1.5)*.004,.013,skinMat,(i-1.5)*.021,-.416,.016,elbow);
-    finger.rotation.x=-.38;
+    const finger=ovalPart(.0105,.032-Math.abs(i-1.5)*.004,.012,skinMat,(i-1.5)*.020,-.103,.009,wrist);
+    finger.rotation.x=-.22;
   }
-  const thumb=ovalPart(.016,.038,.018,skinMat,-side*.043,-.369,.025,elbow);thumb.rotation.z=-side*.4;
+  const thumb=ovalPart(.015,.036,.017,skinMat,-side*.038,-.052,.019,wrist);thumb.rotation.z=-side*.36;
 }
-// Bolsillos y costuras de mezclilla.
-const seamMat = new THREE.MeshStandardMaterial({color:0x89999c,roughness:1});
-// Small button and curved waist pockets, close to the denim surface.
-characterPart(new THREE.SphereGeometry(0.010,10,8),silverMat,0,1.084,0.209);
+player.updateMatrixWorld(true);
+const humanoidSkeleton=new THREE.Skeleton(bones);
+for(const mesh of bindings){mesh.bind(humanoidSkeleton);mesh.normalizeSkinWeights();}
+player.userData.humanoid={skeleton:humanoidSkeleton,bodyMeshes,outfitMeshes,
+  skinMaterials:{base:skinMat,tattoo:tattooMat},
+  outfitMaterials:{shirt:shirtMat,denim:pantsMat,cap:capMat,shoes:shoeMat}
+};
+// Belt, pocket and hem accents remain lightweight.
+characterPart(new THREE.SphereGeometry(.009,10,8),silverMat,0,1.35,.185);
 
 // Head and facial features.
-const head = new THREE.Group(); head.position.set(0, 2.28, 0); player.add(head);
+const head = new THREE.Group(); head.position.set(0, 2.415, 0); player.add(head);
 // Continuous jaw, cheek and skull silhouette rather than stacked spheres.
-head.scale.set(0.81,0.82,0.87);
+head.scale.set(0.76,0.80,0.83);
 const face = profilePart([[0,-.284],[.075,-.28],[.123,-.253],[.165,-.205],[.191,-.142],[.213,-.055],[.221,.055],[.221,.145],[.205,.225],[.153,.274],[.075,.294],[0,.30]],0.93,skinMat,0,0,0.018,head);
 // Sculpt a flatter facial plane with subtle cheek and brow definition.
 const facePositions=face.geometry.attributes.position;
@@ -376,19 +464,19 @@ characterPart(new THREE.SphereGeometry(0.013,12,8), capMat, 0, 0.365, -0.015, he
 // Plain shirt, no floating emblem.
 
 // Fine chain that follows the chest and collar instead of floating.
-cord([[-.115,1.929,.074],[-.151,1.875,.142],[-.108,1.810,.200],[0,1.775,.221],[.108,1.810,.200],[.151,1.875,.142],[.115,1.929,.074]],.006,silverMat);
-characterPart(new THREE.BoxGeometry(.017,.057,.009),silverMat,0,1.744,.226);
-characterPart(new THREE.BoxGeometry(.041,.013,.009),silverMat,0,1.756,.226);
+cord([[-.105,2.117,.06],[-.15,2.04,.133],[-.115,1.97,.171],[0,1.932,.19],[.115,1.97,.171],[.15,2.04,.133],[.105,2.117,.06]],.0055,silverMat);
+characterPart(new THREE.BoxGeometry(.017,.057,.009),silverMat,0,1.902,.204);
+characterPart(new THREE.BoxGeometry(.041,.013,.009),silverMat,0,1.914,.204);
 
 // Neck and right-arm tattoo textures are integrated into the mesh.
 // Back-facing details remain visible in normal third-person gameplay.
 for(const side of [-1,1]){
   const x=side*.13;
-  cord([[x-.067,1.062,-.184],[x-.065,.986,-.187],[x,.964,-.19],[x+.065,.986,-.187],[x+.067,1.062,-.184],[x-.067,1.062,-.184]],.004,denimThread);
+  cord([[x-.067,1.344,-.166],[x-.065,1.278,-.17],[x,1.257,-.177],[x+.065,1.278,-.17],[x+.067,1.344,-.166],[x-.067,1.344,-.166]],.0035,denimThread);
 }
-const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.83,-0.219);
-// Raise the upper body to match the longer legs without touching movement controls.
-for(const part of player.children){if(part!==leftLeg && part!==rightLeg)part.position.y+=0.20;}
+const shirtBack = characterPart(new THREE.BoxGeometry(0.12,0.018,0.012),collarMat,0,1.98,-0.176);
+// Neutral stance. Bind matrices above were calculated before these pose changes.
+leftArm.rotation.z=-.055; rightArm.rotation.z=.055;
 player.position.set(0,0.12,5);
 scene.add(player);
 let walkTime = 0;
@@ -499,6 +587,7 @@ function animate() {
     knees[i].rotation.x=THREE.MathUtils.lerp(knees[i].rotation.x,knee,ease);
     ankles[i].rotation.x=THREE.MathUtils.lerp(ankles[i].rotation.x,-.6*(hip+knee),ease);
     arm.rotation.x=THREE.MathUtils.lerp(arm.rotation.x,-hip*.8,ease);
+    arm.rotation.z=THREE.MathUtils.lerp(arm.rotation.z,(i===0?-1:1)*(.055+.025*gait),ease);
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
   player.position.y=.12+(1-Math.cos(walkTime*2))*.018*gait;
