@@ -76,16 +76,75 @@ for (let x = -45; x <= 45; x += 18) {
   }
 }
 
-// Player placeholder with a visible body and head.
+// Main character: stylized 3D streetwear look based on the user's two references.
 const player = new THREE.Group();
-const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 0.85, 4, 8), new THREE.MeshStandardMaterial({ color: 0x246b91 }));
-body.position.y = 1.05;
-body.castShadow = true;
-player.add(body);
-const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshStandardMaterial({ color: 0xc98d68 }));
-head.position.y = 1.9;
-head.castShadow = true;
-player.add(head);
+const skinMat = new THREE.MeshStandardMaterial({ color: 0x9a6045, roughness: 0.82 });
+const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.9 });
+const pantsMat = new THREE.MeshStandardMaterial({ color: 0xb9c4c5, roughness: 0.95 });
+const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf4f3ed, roughness: 0.8 });
+const greenMat = new THREE.MeshStandardMaterial({ color: 0x26734b, roughness: 0.7 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0x334b67, roughness: 0.85 });
+const inkMat = new THREE.MeshStandardMaterial({ color: 0x292522, roughness: 0.95 });
+const silverMat = new THREE.MeshStandardMaterial({ color: 0xbfc5c8, metalness: 0.75, roughness: 0.28 });
+function characterPart(geometry, material, x, y, z, parent = player) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+function limbBetween(a, b, radius, material) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const direction = new THREE.Vector3().subVectors(end, start);
+  const mesh = characterPart(new THREE.CapsuleGeometry(radius, Math.max(0.05, direction.length() - radius * 2), 4, 8), material,
+    (start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  return mesh;
+}
+// Legs, relaxed slightly apart, baggy light jeans.
+limbBetween([-0.2, 1.05, 0], [-0.25, 0.22, 0.02], 0.17, pantsMat);
+limbBetween([0.2, 1.05, 0], [0.28, 0.22, 0.04], 0.17, pantsMat);
+// White-green sneakers.
+characterPart(new THREE.BoxGeometry(0.34, 0.17, 0.55), shoeMat, -0.25, 0.12, 0.17);
+characterPart(new THREE.BoxGeometry(0.34, 0.17, 0.55), shoeMat, 0.28, 0.12, 0.19);
+for (const x of [-0.25, 0.28]) {
+  for (let i = -1; i <= 1; i++) characterPart(new THREE.BoxGeometry(0.035, 0.025, 0.34), greenMat, x + i * 0.075, 0.205, 0.17);
+}
+// White fitted tee and neck.
+characterPart(new THREE.CapsuleGeometry(0.39, 0.66, 5, 12), shirtMat, 0, 1.48, 0);
+characterPart(new THREE.CylinderGeometry(0.12, 0.13, 0.2, 12), skinMat, 0, 2.02, 0);
+// Arms with visible dark tattoo bands.
+limbBetween([-0.43, 1.78, 0], [-0.58, 1.15, 0.08], 0.13, skinMat);
+limbBetween([0.43, 1.78, 0], [0.55, 1.16, 0.08], 0.13, skinMat);
+for (const side of [-1, 1]) {
+  const tattoo = characterPart(new THREE.TorusGeometry(0.132, 0.018, 5, 18), inkMat, side * 0.54, 1.36, 0.08);
+  tattoo.rotation.x = Math.PI / 2;
+  const tattoo2 = characterPart(new THREE.TorusGeometry(0.132, 0.014, 5, 18), inkMat, side * 0.57, 1.48, 0.08);
+  tattoo2.rotation.x = Math.PI / 2;
+}
+// Hands.
+characterPart(new THREE.SphereGeometry(0.12, 12, 10), skinMat, -0.59, 1.08, 0.1);
+characterPart(new THREE.SphereGeometry(0.12, 12, 10), skinMat, 0.56, 1.08, 0.1);
+// Head, ears, simple face.
+characterPart(new THREE.SphereGeometry(0.29, 20, 16), skinMat, 0, 2.28, 0.015);
+characterPart(new THREE.SphereGeometry(0.065, 10, 8), skinMat, -0.285, 2.28, 0);
+characterPart(new THREE.SphereGeometry(0.065, 10, 8), skinMat, 0.285, 2.28, 0);
+const eyeMat = new THREE.MeshStandardMaterial({ color: 0x211b18 });
+characterPart(new THREE.SphereGeometry(0.027, 8, 8), eyeMat, -0.105, 2.31, 0.27);
+characterPart(new THREE.SphereGeometry(0.027, 8, 8), eyeMat, 0.105, 2.31, 0.27);
+characterPart(new THREE.BoxGeometry(0.11, 0.025, 0.025), inkMat, 0, 2.19, 0.285);
+// Backward blue cap: crown and brim point behind the character.
+characterPart(new THREE.CylinderGeometry(0.27, 0.29, 0.16, 20), capMat, 0, 2.49, 0);
+characterPart(new THREE.SphereGeometry(0.255, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMat, 0, 2.55, 0);
+characterPart(new THREE.BoxGeometry(0.32, 0.035, 0.2), capMat, 0, 2.48, -0.31);
+// Silver chain and small cross.
+const chain = characterPart(new THREE.TorusGeometry(0.19, 0.018, 6, 28, Math.PI), silverMat, 0, 1.91, 0.22);
+chain.rotation.x = Math.PI / 2;
+characterPart(new THREE.BoxGeometry(0.035, 0.13, 0.025), silverMat, 0, 1.78, 0.3);
+characterPart(new THREE.BoxGeometry(0.09, 0.03, 0.025), silverMat, 0, 1.81, 0.3);
+// Small neck tattoo marks.
+for (let i = 0; i < 3; i++) characterPart(new THREE.BoxGeometry(0.025, 0.07, 0.012), inkMat, -0.06 + i * 0.06, 2.02, 0.12);
 player.position.set(0, 0, 5);
 scene.add(player);
 
