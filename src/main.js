@@ -1,3 +1,10 @@
+import {makePeople,streetLife} from "./vida.js?v=16";
+let residents=[];
+function populate(w){
+  if(w!==realWorld)return;
+  w.life?.remove();
+  w.life=streetLife(w,residents);
+}
 import {places,region,addAtlas} from "./mexico.js?v=15";
 import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
@@ -10,7 +17,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=15"),
+      import("./realmap.js?v=16"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1315,6 +1322,18 @@ function updateHeroAnimation(delta, movementSpeed){
 }
 // Import a user-owned GLB directly from Files. Never upload it to a server.
 const baseHeroReady=loadHeroModel();
+baseHeroReady.then(async ok=>{
+  if(!ok)return;
+  let source=heroModel,clip=heroActions.walk.getClip();
+  if(heroState.includes("Meshy")){
+    const gltf=await new GLTFLoader().loadAsync(heroAssetURL);
+    const box=new THREE.Box3().setFromObject(gltf.scene);
+    gltf.scene.scale.multiplyScalar(2.6/(box.max.y-box.min.y));
+    source=new THREE.Group();source.add(gltf.scene);clip=gltf.animations.find(a=>/walk/i.test(a.name));
+  }
+  residents=makePeople(source,clip,contact);
+  if(realWorld)populate(realWorld);
+}).catch(e=>console.warn("Peatones",e));
 function heroStorage(mode, operation){
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open("cdmx-local-assets",1);
@@ -1459,7 +1478,7 @@ const atlas=addAtlas(choices,mapCanvas,()=>realWorld,loadZone,()=>showMap(false)
 atlas.refresh();
 osmButton.addEventListener("click",()=>{
   if(realWorld){
-    realWorld.removeRoute?.();realWorld.dispose();realWorld=null;atlas.refresh();atlas.busy(false);
+    realWorld.removeRoute?.();realWorld.life?.remove();realWorld.dispose();realWorld=null;atlas.refresh();atlas.busy(false);
     for(const tile of world.loaded.values())tile.group.visible=true;
     const p=returningPosition||{x:0,z:0};world.update(p.x,p.z);resetWorldPosition(p.x,p.z,world.floor(p.x,p.z));
     osmButton.textContent="Cargar Tepito real (OSM)";osmStatus.textContent="Barrio de prueba restaurado.";
@@ -1483,21 +1502,23 @@ async function loadZone(place){
     await new Promise(resolve=>setTimeout(resolve,50));
     const next=map.buildRealTepito(scene,data,home?null:place);
     try{route.startRoute(next,root);}catch(error){next.dispose();throw error;}
-    if(realWorld){realWorld.removeRoute?.();realWorld.dispose();}
+    if(realWorld){realWorld.removeRoute?.();realWorld.life?.remove();realWorld.dispose();}
     else returningPosition={x:player.position.x,z:player.position.z};
     realWorld=next;atlas.refresh();atlas.busy(false);
     for(const tile of world.loaded.values())tile.group.visible=false;
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
     attribution.style.display="block";osmButton.textContent="Volver al barrio de prueba";
     osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos · "+(next.group.userData.powerGrid?.poles||0)+" postes · "+(next.group.userData.powerGrid?.cables||0)+" cables. Alturas estimadas.";
-    cameraYaw=-.14;player.rotation.y=Math.PI-.14;cameraPitch=.12;
+    cameraYaw=home?-1.49:-.14;player.rotation.y=Math.PI+cameraYaw;cameraPitch=.12;
+    populate(next);
 
     resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();showMap(false);
     attribution.textContent=data.source==="OpenFreeMap"?"OpenFreeMap © OpenMapTiles · © OpenStreetMap":"© OpenStreetMap contributors · ODbL";
     const baseStatus=osmStatus.textContent;
     osmStatus.textContent=baseStatus+" · Cargando modelos de carros…";
-    import("./cars.js?v=2").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
+    import("./cars.js?v=16").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
       if(realWorld!==next)return;
+      populate(next);
       osmStatus.textContent=baseStatus+" · "+result.count+" carros GLB ("+result.models+" modelos)."+(result.closest!=null?" · Más cercano: "+result.closest+" m.":"")+(result.failures?" Error: "+result.errors.join(" / "):result.count===0?" No se encontraron espacios.":"");
     }).catch(error=>{
       if(realWorld===next)osmStatus.textContent=baseStatus+" · Vehículos no disponibles: "+String(error.message||error);
@@ -1552,7 +1573,11 @@ function drawDistrictMap(){
 function stopMapMovement(){
   moveX=moveY=0;pointerId=null;lookPointerId=null;velocity.set(0,0,0);stick.style.transform="translate(0,0)";
 }
-function showMap(open){mapOpen=open;stopMapMovement();panel.style.display=open?"block":"none";if(open)drawDistrictMap();}
+const census=document.createElement("p");census.style.cssText="font-size:13px;color:#ffd166";choices.append(census);
+function showMap(open){
+  const life=realWorld?.life;
+  census.textContent=life?life.used.length+" peatones · "+life.moving.length+" vehículos en circulación":"";
+  mapOpen=open;stopMapMovement();panel.style.display=open?"block":"none";if(open)drawDistrictMap();}
 function travelTo(x,z){
   if(realWorld)return;
   world.update(x,z);
@@ -1734,6 +1759,7 @@ function animate() {
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
   updateLocalShadows(player.position);
+  realWorld?.life?.tick(delta,player.position);
   realWorld?.tick?.(player.position,cameraYaw,mapOpen);
   renderer.render(scene,camera);
   showNearest();

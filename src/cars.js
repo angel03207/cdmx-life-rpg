@@ -71,7 +71,8 @@ export async function addParkedCars(world,bounds){
     const {road,tx,tz,nx,nz,side}=p;
     for(let attempt=0;attempt<models.length;attempt++){
       const idx=(count+attempt)%models.length,m=models[idx],halfW=m.width/2,halfL=m.length/2;
-      if(road.width<m.width+2.0*U)continue;
+      // Keep the center corridor usable even on narrow streets.
+      if(road.width/2-m.width-.12*U<2.05)continue;
       const offset=road.width/2-halfW-.12*U,x=p.x+nx*offset*side,z=p.z+nz*offset*side;
       if(Math.hypot(x-world.spawn.x,z-world.spawn.z)<3.8*U)continue;
       const radius=Math.hypot(halfL,halfW);
@@ -96,9 +97,24 @@ export async function addParkedCars(world,bounds){
       count++;break;
     }
   }
+  world.vehicles=[];
+  for(let i=0;i<8;i++){
+    const m=models[(i+3)%models.length],group=new THREE.Group(),body=m.root.clone(true);
+    const wheels=[],parts=[];
+    body.traverse(o=>{if(/wheel/i.test(o.name)&&!/wheel/i.test(o.parent?.name||""))parts.push(o);});
+    for(const part of parts){
+      const box=new THREE.Box3().setFromObject(part),pivot=new THREE.Group(),parent=part.parent;
+      if(box.isEmpty()||!parent)continue;
+      const center=box.getCenter(new THREE.Vector3());
+      parent.worldToLocal(center);pivot.position.copy(center);parent.add(pivot);
+      part.position.sub(center);pivot.add(part);wheels.push(pivot);
+    }
+    group.add(body);group.visible=false;group.name="Tráfico · "+m.name;
+    carGroup.add(group);world.vehicles.push({group,wheels,cruise:7.6+(i%4)*1.15});
+  }
   models.forEach((m,idx)=>{
     const list=placements[idx];
-    if(!list.length){disposeModel(m.root);return;}
+    if(!list.length)return;
     for(const p of list){
       const vehicle=new THREE.Group();
       vehicle.name=m.name;vehicle.add(m.root.clone(true));vehicle.position.set(p.x,.14,p.z);vehicle.rotation.y=p.angle;

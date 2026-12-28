@@ -476,7 +476,7 @@ export function buildRealTepito(scene,data,center=null){
   candidates.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
   const spawn=candidates.find(p=>!collide(p.x,p.z,buildings,1));
   if(!spawn)throw Error("No se encontró una calle libre");
-  if(atHome&&!collide(-22,-225,buildings,2))Object.assign(spawn,{x:-22,z:-225,name:"Calle Matamoros"});
+  if(atHome&&!collide(-20,-230,buildings,2))Object.assign(spawn,{x:-20,z:-230,name:"Calle Matamoros"});
   const roadMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97});
   const buildingMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88});
   if(walkGeos.length){const walks=new THREE.Mesh(mergeColored(walkGeos),roadMat);walks.receiveShadow=true;group.add(walks);}
