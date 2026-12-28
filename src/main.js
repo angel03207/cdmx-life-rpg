@@ -141,7 +141,7 @@ root.addEventListener("pointermove", event => {
   const deltaY = event.clientY - lastLookY;
   cameraYaw -= deltaX * 0.006;
   // Arrastrar el dedo hacia arriba inclina la vista hacia el cielo.
-  cameraPitch = THREE.MathUtils.clamp(cameraPitch + deltaY * 0.008, -1.15, 0.75);
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch - deltaY * 0.008, -0.25, 1.25);
   lastLookX = event.clientX;
   lastLookY = event.clientY;
 });
