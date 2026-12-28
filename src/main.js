@@ -682,10 +682,25 @@ function fitBackwardCap(holder, model) {
   return cap;
 }
 
-async function loadHeroModel(){
+// Optional Meshy assets. Activate with ?hero=meshy after exporting all files.
+// The current local rig remains the default until the Meshy GLBs are available.
+const meshyAssetURL=name=>new URL("../assets/"+name,import.meta.url).href;
+async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("hero")==="meshy"){
   try {
     const loader=new GLTFLoader();
-    const gltf=await loader.loadAsync(heroAssetURL);
+    const gltf=await loader.loadAsync(useMeshy?meshyAssetURL("hero-meshy.glb"):heroAssetURL);
+    if(useMeshy){
+      // Meshy can export animations in separate GLBs sharing the same skeleton.
+      for(const [name,pattern] of [["walk",/walk/i],["run",/run|jog/i]]){
+        if(gltf.animations.some(clip=>pattern.test(clip.name)))continue;
+        const asset=await loader.loadAsync(meshyAssetURL("hero-meshy-"+name+".glb"));
+        const source=asset.animations.find(clip=>pattern.test(clip.name))||asset.animations[0];
+        if(!source)throw new Error("Meshy "+name+" animation missing");
+        const clip=source.clone();
+        clip.name=name;
+        gltf.animations.push(clip);
+      }
+    }
     const model=gltf.scene;
     model.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(model);
@@ -702,7 +717,10 @@ async function loadHeroModel(){
     model.position.add(new THREE.Vector3(-center.x*scale,-box.min.y*scale,-center.z*scale));
     holder.add(model);
     let capReady=false;
-    try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
+    // Meshy already includes its cap and clothes in the exported mesh.
+    if(!useMeshy){
+      try { fitBackwardCap(holder,model);capReady=true; } catch(error) { console.warn("CDMX V7: accessory skipped",error); }
+    }
     const mixer=new THREE.AnimationMixer(model);
     const clipFor=pattern=>gltf.animations.find(a=>pattern.test(a.name));
     const walk=clipFor(/walk/i),run=clipFor(/run|jog/i),idle=clipFor(/idle|stand|breath/i);
@@ -724,9 +742,16 @@ async function loadHeroModel(){
     heroActions.idle.play();heroCurrent=heroActions.idle;
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
-    heroModel=holder;heroMixer=mixer;heroState=capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
+    heroModel=holder;heroMixer=mixer;heroState=useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name));
-  }catch(error){heroState="Error V6: "+String(error.message||error).slice(0,100);console.warn("CDMX V6: keeping safe fallback",error);}
+  }catch(error){
+    if(useMeshy){
+      console.warn("CDMX Meshy: export unavailable or incompatible; using local rig",error);
+      return loadHeroModel(false);
+    }
+    heroState="Error V6: "+String(error.message||error).slice(0,100);
+    console.warn("CDMX V6: keeping safe fallback",error);
+  }
 }
 function updateHeroAnimation(delta,strength,run){
   if(!heroMixer)return;
