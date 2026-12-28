@@ -457,12 +457,13 @@ export function buildRealTepito(scene,data){
     const roof=new THREE.Color(0xa7a094),normal=painted.attributes.normal,color=painted.attributes.color;
     for(let i=0;i<normal.count;i++)if(normal.getY(i)>.8)color.setXYZ(i,roof.r,roof.g,roof.b);
     geos.push(painted);
-    buildings.push({id:e.id,minX,maxX,minZ,maxZ,top:.14+height,poly});
+    buildings.push({id:e.id,name:t.name,minX,maxX,minZ,maxZ,top:.14+height,poly});
   }
   if(!buildings.length||!roads.length)throw Error("El plano no contiene geometría suficiente");
   candidates.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
   const spawn=candidates.find(p=>!collide(p.x,p.z,buildings,1));
   if(!spawn)throw Error("No se encontró una calle libre");
+  if(!collide(-22,-225,buildings,2))Object.assign(spawn,{x:-22,z:-225,name:"Calle Matamoros"});
   const roadMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97});
   const buildingMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88});
   if(walkGeos.length){const walks=new THREE.Mesh(mergeColored(walkGeos),roadMat);walks.receiveShadow=true;group.add(walks);}
@@ -470,6 +471,8 @@ export function buildRealTepito(scene,data){
   const blocks=new THREE.Mesh(mergeColored(geos),buildingMat);blocks.castShadow=true;blocks.receiveShadow=true;group.add(blocks);
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(bounds.maxX-bounds.minX+4,bounds.maxZ-bounds.minZ+4),new THREE.MeshStandardMaterial({color:0xa7a39a,roughness:1}));
   ground.rotation.x=-Math.PI/2;ground.position.set((bounds.minX+bounds.maxX)/2,.09,(bounds.minZ+bounds.maxZ)/2);ground.receiveShadow=true;group.add(ground);
+  roadMat.map=grain(streets.geometry,false);buildingMat.map=grain(blocks.geometry,true);
+  districtArt(group,buildings);
   addStreetFacades(group,buildings,roads,spawn);
   const furniture=addUrbanDetails(group,buildings,roads,spawn);const obstacles=buildings.concat(furniture);
   scene.add(group);
@@ -489,6 +492,71 @@ export function drawRealMap(g,world,position){
   for(const r of world.roads){g.lineWidth=Math.max(1,r.width*scale);g.beginPath();g.moveTo(px(r.a[0]),pz(r.a[1]));g.lineTo(px(r.b[0]),pz(r.b[1]));g.stroke();}
   g.fillStyle="#d7b99b";
   for(const b of world.buildings){g.beginPath();b.poly.forEach((p,i)=>i?g.lineTo(px(p[0]),pz(p[1])):g.moveTo(px(p[0]),pz(p[1])));g.closePath();g.fill();}
+  if(world.route?.length){g.beginPath();world.route.forEach(([x,z],i)=>i?g.lineTo(px(x),pz(z)):g.moveTo(px(x),pz(z)));g.strokeStyle="#ffcc39";g.lineWidth=3;g.stroke();const [x,z]=world.route.at(-1);g.fillStyle="#9d2725";g.beginPath();g.arc(px(x),pz(z),5,0,Math.PI*2);g.fill();}
   g.fillStyle="#67ddff";g.beginPath();g.arc(px(position.x),pz(position.z),4.5,0,Math.PI*2);g.fill();
   g.fillStyle="#fff";g.font="bold 11px system-ui";g.fillText("N ↑   OpenStreetMap",10,15);
+}
+
+// Local art for the bundled map. Signs identify mapped buildings, not surveyed entrances.
+function districtArt(group,buildings){
+  const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d')};
+  function texture(g){
+    const t=new THREE.CanvasTexture(g.canvas);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+  }
+  function panel(parent,g,x,y,z,w,h,tilt=0){
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:texture(g),side:THREE.DoubleSide}));
+    m.position.set(x,y,z);m.rotation.x=tilt;m.receiveShadow=true;parent.add(m);
+  }
+  function frontage(name,x,z,rotation,width,color,subtitle){
+    const f=new THREE.Group();f.position.set(x,0,z);f.rotation.y=rotation;group.add(f);
+    const g=canvas(1024,176);
+    g.fillStyle=color;g.fillRect(0,0,1024,176);
+    g.strokeStyle='#ffda85';g.lineWidth=5;g.strokeRect(11,11,1002,154);
+    g.textAlign='center';g.fillStyle='#fff5db';g.font='900 86px sans-serif';g.fillText(name,512,97,950);
+    g.font='bold 34px sans-serif';g.fillStyle='#ffda85';g.fillText(subtitle,512,145,950);
+    panel(f,g,0,4.87,0,width,1.67);
+    return f;
+  }
+  if(buildings.some(b=>b.name==='Mercado 23 Tepito')){
+    const f=frontage('MERCADO 23',-20,-235.7,-.143,14,'#862837','T E P I T O    •    C D M X');
+    const g=canvas(1536,384);
+    g.fillStyle='#201e21';g.fillRect(0,0,1536,384);
+    for(let i=0;i<3;i++){
+      const x=i*512;
+      g.fillStyle=['#264843','#ac3925','#1f364f'][i];g.fillRect(x,0,512,71);
+      g.fillStyle='#fff0c6';g.textAlign='center';g.font='900 50px sans-serif';g.fillText(['JUGOS Y LICUADOS','LA TORTERÍA','TENIS Y GORRAS'][i],x+256,55,470);
+      for(let j=0;j<5;j++){
+        g.fillStyle='#705340';g.fillRect(x,124+j*44,512,5);
+        for(let k=0;k<14;k++){
+          g.fillStyle=['#c94b27','#edac3b','#709455','#e9d5aa','#4b7497'][(j+k*i+k)%5];
+          g.fillRect(x+12+k*35,95+j*44,23,29);
+          g.fillStyle='#fff6';g.fillRect(x+12+k*35,98+j*44,23,6);
+        }
+      }
+      g.fillStyle='#352122';g.fillRect(x+196,80,114,304);
+      g.fillStyle='#c0aba0';g.fillRect(x,0,9,384);
+    }
+    panel(f,g,0,2.01,0,21,3.75);
+    const aw=canvas(1024,128);
+    for(let i=0;i<32;i++){aw.fillStyle=i%2?'#bd3527':'#f4daa9';aw.fillRect(i*32,0,32,128);}
+    panel(f,aw,0,3.99,1,21,2.06,-1.35);
+    panel(f,aw,0,3.6,2,21,.35);
+  }
+  if(buildings.some(b=>b.name==='Pilares La Equidad'))frontage('PILARES',-304,240.5,Math.PI-.11,10,'#106457','LA EQUIDAD');
+  if(buildings.some(b=>b.name?.startsWith('Parroquia')))frontage('SAN FRANCISCO',139,-53,-1.42,11,'#70422e','PARROQUIA DE SAN FRANCISCO DE ASÍS');
+}
+function grain(geo,wall){
+  const p=geo.attributes.position,n=geo.attributes.normal,uv=[];
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i);
+    uv.push((wall&&Math.abs(n.getX(i))>.7?z:x)/7,(wall?p.getY(i):z)/7);
+  }
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  const c=document.createElement('canvas');c.width=c.height=256;
+  const g=c.getContext('2d');let seed=37;
+  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let s=64;s>=1;s/=4)for(let y=0;y<256;y+=s)for(let x=0;x<256;x+=s){
+    const v=195+Math.floor(rnd()*61);g.fillStyle='rgba('+v+','+v+','+v+','+(s===64?1:.48)+')';g.fillRect(x,y,s,s);
+  }
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;
 }

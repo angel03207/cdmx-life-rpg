@@ -9,7 +9,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=11"),
+      import("./realmap.js?v=13"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1237,6 +1237,7 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     }
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
+    breathingRig=localBuffer||useMeshy?null:["Spine01","Head"].map(name=>model.getObjectByName(name)).filter(Boolean).map(node=>({node,rest:node.quaternion.clone()}));
     heroModel=holder;heroMixer=mixer;heroProportions=nextProportions;
     heroJumpRig=nextJumpRig;heroJumpPoseWeight=0;
     heroCap=nextCap;
@@ -1261,7 +1262,9 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     console.warn("CDMX V6: keeping safe fallback",error);
   }
 }
+let breathingRig=null;
 function updateHeroAnimation(delta, movementSpeed){
+  if(breathingRig)for(const part of breathingRig)part.node.quaternion.copy(part.rest);
   if(!heroMixer)return;
   // Actual horizontal speed keeps legs moving through acceleration and braking.
   restoreJumpRig();
@@ -1297,6 +1300,12 @@ function updateHeroAnimation(delta, movementSpeed){
   // once per frame so the adjustment cannot accumulate over time.
   if(heroProportions)heroProportions.bone.scale.copy(heroProportions.restScale);
   heroMixer.update(delta);
+  if(breathingRig)for(const part of breathingRig){
+    part.rest.copy(part.node.quaternion);
+    const idle=(1-moving)*(1-airWeight);
+    if(part.node.name==="Head")part.node.rotateY(.09*idle*Math.sin(idleTime*.87)*Math.sin(idleTime*.42));
+    else part.node.rotateX(.015*idle*Math.sin(idleTime*1.75));
+  }
   if(!heroActions.jump)applyJumpRig(delta);
   if(heroProportions){
     // Preserve any scale track authored in the original clip.
@@ -1447,7 +1456,7 @@ function resetWorldPosition(x,z,y){
 }
 osmButton.addEventListener("click",async()=>{
   if(realWorld){
-    realWorld.dispose();realWorld=null;
+    realWorld.removeRoute?.();realWorld.dispose();realWorld=null;
     for(const tile of world.loaded.values())tile.group.visible=true;
     const p=returningPosition||{x:0,z:0};world.update(p.x,p.z);resetWorldPosition(p.x,p.z,world.floor(p.x,p.z));
     osmButton.textContent="Cargar Tepito real (OSM)";osmStatus.textContent="Barrio de prueba restaurado.";
@@ -1466,6 +1475,8 @@ osmButton.addEventListener("click",async()=>{
     masterView=false;destinationButtons.forEach(b=>b.hidden=true);sub.hidden=true;masterToggle.hidden=true;future.hidden=true;
     attribution.style.display="block";osmButton.textContent="Volver al barrio de prueba";
     osmStatus.textContent=next.buildings.length+" edificios · "+next.roads.length+" tramos · "+(next.group.userData.powerGrid?.poles||0)+" postes · "+(next.group.userData.powerGrid?.cables||0)+" cables. Alturas estimadas.";
+    cameraYaw=-.14;player.rotation.y=Math.PI-.14;cameraPitch=.12;
+    import("./ruta.js?v=13").then(m=>{if(realWorld===next)m.startRoute(next,root);}).catch(console.error);
     resetWorldPosition(next.spawn.x,next.spawn.z,.14);drawDistrictMap();
     const baseStatus=osmStatus.textContent;
     osmStatus.textContent=baseStatus+" · Cargando modelos de carros…";
@@ -1604,6 +1615,12 @@ const desiredCamera = new THREE.Vector3(), target = new THREE.Vector3(), aim = n
 const direction=new THREE.Vector3(), velocity=new THREE.Vector3();
 let speed=0, gait=0, nextBlink=3.2, blinkStart=-10, floorY=.12;
 camera.position.set(0,2.47,0.08);
+const shade=document.createElement("canvas");shade.width=shade.height=128;
+const brush=shade.getContext("2d"),fade=brush.createRadialGradient(64,64,0,64,64,64);
+fade.addColorStop(0,"#191214ab");fade.addColorStop(1,"#19121400");
+brush.fillStyle=fade;brush.fillRect(0,0,128,128);
+const contact=new THREE.Mesh(new THREE.PlaneGeometry(1.65,1.25),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shade),transparent:true,depthWrite:false}));
+contact.rotation.x=-Math.PI/2;scene.add(contact);
 function animate() {
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.04);
@@ -1648,6 +1665,8 @@ function animate() {
   }
   floorY=THREE.MathUtils.lerp(floorY,realWorld ? .14 : world.floor(player.position.x,player.position.z),1-Math.exp(-16*delta));
   player.position.y=floorY+jump.height+(heroMixer?0:(1-Math.cos(walkTime*2))*.013*gait);
+  contact.position.set(player.position.x,floorY+.016,player.position.z);
+  contact.material.opacity=1/(1+jump.height*2);
   updateHeroAnimation(delta,speed);
   jumpButton.style.opacity=jump.airborne?".55":"1";
   // Small secondary hand motions, with the sleeve and skin following their bones.
@@ -1660,7 +1679,7 @@ function animate() {
   const blink=1-.94*Math.max(0,1-Math.abs(idleTime-blinkStart-.09)/.09);
   for(const [eye,base] of blinkEyes)eye.scale.y=base*blink;
   const mode=jump.airborne?"Saltando":jump.landing>0?"Aterrizando":speed<.07?"Explorando la ciudad":speed>5.0?"Sprint":speed>3.2?"Corriendo por CDMX":"Caminando por CDMX";
-  const hudText=mode+" · "+(realWorld?"Tepito real · OSM":world.tileAt(player.position.x,player.position.z).name)+" · "+heroState;
+  const hudText=(realWorld?"Tepito":mode)+" · "+(realWorld?(realWorld.street||"Tepito"):world.tileAt(player.position.x,player.position.z).name)+(realWorld?"":" · "+heroState);
   if(status.textContent!==hudText)status.textContent=hudText;
   // Above-ground orbit plus independent upward aim, including a view of the sky.
   target.set(player.position.x,player.position.y+1.45-jump.height*.35,player.position.z);
@@ -1675,11 +1694,13 @@ function animate() {
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
   updateLocalShadows(player.position);
+  realWorld?.tick?.(player.position,cameraYaw,mapOpen);
   renderer.render(scene,camera);
 }
 loading.textContent="Dibujando primera escena…";
 animate();
 loading.remove();
+if(!new URLSearchParams(location.search).has("demo"))osmButton.click();
 
 addEventListener("resize", () => {
   camera.aspect = root.clientWidth / Math.max(1,root.clientHeight);
