@@ -72,9 +72,11 @@ export async function addParkedCars(world,bounds){
     for(let attempt=0;attempt<models.length;attempt++){
       const idx=(count+attempt)%models.length,m=models[idx],halfW=m.width/2,halfL=m.length/2;
       // Keep the center corridor usable even on narrow streets.
-      if(road.width/2-m.width-.12*U<2.05)continue;
+      if(road.width<10.5){
+        if(side!==-1||road.width-m.width-.12*U<4.15)continue;
+      }else if(road.width/2-m.width-.12*U<2.05)continue;
       const offset=road.width/2-halfW-.12*U,x=p.x+nx*offset*side,z=p.z+nz*offset*side;
-      if(Math.hypot(x-world.spawn.x,z-world.spawn.z)<3.8*U)continue;
+      if(Math.hypot(x-world.spawn.x,z-world.spawn.z)<14*U)continue;
       const radius=Math.hypot(halfL,halfW);
       if(x-radius<bounds.minX||x+radius>bounds.maxX||z-radius<bounds.minZ||z+radius>bounds.maxZ)continue;
       let safe=true;
@@ -92,6 +94,7 @@ export async function addParkedCars(world,bounds){
         return r!==road&&rl>0&&Math.abs((rx*tx+rz*tz)/rl)<.65&&dist(x,z,r.a,r.b)<r.width/2+.25*U;
       }))continue;
       const angle=Math.atan2(tx,tz)+(side<0?Math.PI:0);
+      if(road.width<10.5)road.driveOffset=Math.max(road.driveOffset||0,m.width+.12*U+2.03-road.width/2);
       placements[idx].push({x,z,angle});
       world.obstacles.push({poly,minX:Math.min(...poly.map(p=>p[0])),maxX:Math.max(...poly.map(p=>p[0])),minZ:Math.min(...poly.map(p=>p[1])),maxZ:Math.max(...poly.map(p=>p[1])),top:.14+m.height});
       count++;break;

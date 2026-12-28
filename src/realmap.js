@@ -592,3 +592,16 @@ function grain(geo,wall){
   }
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;
 }
+
+// The player can be outside an angled facade but inside its axis-aligned box.
+export function clipView(from,to,obstacles){
+  const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+  const n=Math.ceil(Math.hypot(dx,dy,dz)/.15);
+  for(let i=1;i<=n;i++){
+    const t=i/n,x=from.x+dx*t,z=from.z+dz*t,y=from.y+dy*t;
+    if(obstacles.some(b=>y<b.top+.1&&x>b.minX-.14&&x<b.maxX+.14&&z>b.minZ-.14&&z<b.maxZ+.14&&polygonBlocks(x,z,b.poly,.14))){
+      to.lerpVectors(from,to,Math.max(.04,(i-1)/n));return true;
+    }
+  }
+  return false;
+}

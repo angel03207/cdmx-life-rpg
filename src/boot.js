@@ -17,7 +17,7 @@ function showFailure(message){
 }
 const watchdog=setTimeout(()=>{if(!settled)showFailure("El inicio tardó demasiado. Comprueba la conexión y reintenta.");},25000);
 try{
-  await import("./main.js?v=mexico16");
+  await import("./main.js?v=mexico17");
   settled=true;
   clearTimeout(watchdog);
   if(loading.isConnected)showFailure("No se completó la primera escena.");

@@ -1,6 +1,6 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {U} from './barrio.js?v=2';
-import {polygonBlocks,bounds} from './realmap.js?v=16';
+import {polygonBlocks,bounds} from './realmap.js?v=17';
 
 function free(world,x,z,r){
   return x>bounds.minX+r&&x<bounds.maxX-r&&z>bounds.minZ+r&&z<bounds.maxZ-r&&
@@ -16,11 +16,11 @@ function range(l,p){return distance(p,point(l,nearest(l,p)));}
 // Divide the mapped sidewalks and lanes wherever a fixed obstacle interrupts them.
 export function tracks(world,driving){
   const result=[];
-  for(const {a,b,width} of world.roads){
+  for(const {a,b,width,driveOffset=0} of world.roads){
     const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if(len<(driving?24:5)||driving&&width<4*U)continue;
     const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
-    const offsets=driving?[0]:[width/2+1.36,-width/2-1.36,width/2+3.4,-width/2-3.4];
+    const offsets=driving?[driveOffset]:[width/2+1.36,-width/2-1.36,width/2+3.4,-width/2-3.4];
     for(const offset of offsets){
       const x=a[0]+offset*dz,z=a[1]-offset*dx;
       const stride=driving?1:.62,margin=driving?3.8:.4;
@@ -52,7 +52,9 @@ function crowdGeometry(g){
   const geo=new T.BufferGeometry();
   for(const [name,attr] of Object.entries(g.attributes)){
     const n=attr.itemSize,array=new attr.array.constructor(source.length*n);
-    source.forEach((i,j)=>{for(let k=0;k<n;k++)array[j*n+k]=attr.array[i*n+k];});
+    const stride=attr.isInterleavedBufferAttribute?attr.data.stride:n;
+    const offset=attr.isInterleavedBufferAttribute?attr.offset:0;
+    source.forEach((i,j)=>{for(let k=0;k<n;k++)array[j*n+k]=attr.array[i*stride+offset+k];});
     geo.setAttribute(name,new T.BufferAttribute(array,n,attr.normalized));
   }
   const ix=g.index?.array;
@@ -76,6 +78,8 @@ export function makePeople(holder,clip,shadow){
       o.bind(new T.Skeleton(rig.bones.map(b=>nodes.get(b)),rig.boneInverses),src.bindMatrix);
       if(!geometries.has(src.geometry))geometries.set(src.geometry,crowdGeometry(src.geometry));
       o.geometry=geometries.get(src.geometry);
+      o.boundingSphere=new T.Sphere(new T.Vector3(0,.9,0),2);
+      o.frustumCulled=false;
       const mat=new T.MeshStandardMaterial({map:src.material.map,roughness:.91});
       mat.onBeforeCompile=shader=>{
         shader.uniforms.shirt={value:new T.Color(color)};

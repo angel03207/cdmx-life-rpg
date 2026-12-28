@@ -1,4 +1,4 @@
-import {makePeople,streetLife} from "./vida.js?v=16";
+import {makePeople,streetLife} from "./vida.js?v=17";
 let residents=[];
 function populate(w){
   if(w!==realWorld)return;
@@ -17,7 +17,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=16"),
+      import("./realmap.js?v=17"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1516,7 +1516,7 @@ async function loadZone(place){
     attribution.textContent=data.source==="OpenFreeMap"?"OpenFreeMap © OpenMapTiles · © OpenStreetMap":"© OpenStreetMap contributors · ODbL";
     const baseStatus=osmStatus.textContent;
     osmStatus.textContent=baseStatus+" · Cargando modelos de carros…";
-    import("./cars.js?v=16").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
+    import("./cars.js?v=17").then(c=>c.addParkedCars(next,map.bounds)).then(result=>{
       if(realWorld!==next)return;
       populate(next);
       osmStatus.textContent=baseStatus+" · "+result.count+" carros GLB ("+result.models+" modelos)."+(result.closest!=null?" · Más cercano: "+result.closest+" m.":"")+(result.failures?" Error: "+result.errors.join(" / "):result.count===0?" No se encontraron espacios.":"");
@@ -1752,9 +1752,10 @@ function animate() {
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
   const activeColliders=realWorld?(realWorld.obstacles||realWorld.buildings):colliders;
-  const cameraBlocked=shortenCamera(target,desiredCamera,activeColliders);
+  const clipCamera=realWorld?realMapModule.clipView:shortenCamera;
+  const cameraBlocked=clipCamera(target,desiredCamera,activeColliders);
   if(cameraBlocked)camera.position.copy(desiredCamera);
-  else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,activeColliders);}
+  else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));clipCamera(target,camera.position,activeColliders);}
   aim.copy(target);
   aim.y+=Math.max(0,-cameraPitch-.18)*5.6;
   camera.lookAt(aim);
