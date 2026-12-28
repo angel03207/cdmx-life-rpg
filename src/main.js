@@ -2,7 +2,7 @@ import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
 import { createWorld, landmarks, points, limits, toMaster, sectorAt, MASTER_SIZE, SECTOR_SIZE } from "./world.js?v=1";
-import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=5";
+import { getGeodata, buildRealTepito, drawRealMap, geographic, bounds as realBounds } from "./realmap.js?v=6";
 
 const root = document.querySelector("#game");
 const loading = document.querySelector("#loading");
@@ -1639,7 +1639,7 @@ function animate() {
   const orbit=THREE.MathUtils.clamp(cameraPitch,-.18,1.2);
   const distance=camera.aspect>1.15?3.85:5.0;
   desiredCamera.set(target.x+Math.sin(cameraYaw)*distance*Math.cos(orbit),Math.max(.47,target.y+distance*Math.sin(orbit)),target.z+Math.cos(cameraYaw)*distance*Math.cos(orbit));
-  const activeColliders=realWorld?realWorld.buildings:colliders;
+  const activeColliders=realWorld?realWorld.obstacles:colliders;
   const cameraBlocked=shortenCamera(target,desiredCamera,activeColliders);
   if(cameraBlocked)camera.position.copy(desiredCamera);
   else{camera.position.lerp(desiredCamera,1-Math.exp(-9*delta));shortenCamera(target,camera.position,activeColliders);}

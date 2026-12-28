@@ -255,7 +255,110 @@ function addStreetFacades(group,buildings,roads,spawn){
     mesh.instanceMatrix.needsUpdate=true;group.add(mesh);
   }
 }
-export function buildRealTepito(scene,data){
+// Decorative urban furniture follows mapped streets. No fictional changes
+// to the geographic data. Physical objects get simple footprint colliders.
+function addUrbanDetails(group,buildings,roads,spawn){
+  const props=[],solids=[],boxes=[],cylinders=[],dummy=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+  const floor=.14,stalls=[0xb74e42,0x41799d,0xd7a545,0x56876b];
+  function instance(list,c,x,y,z,w,h,d,rot=0,q=null){
+    dummy.position.set(x,y,z);dummy.rotation.set(0,rot,0);if(q)dummy.quaternion.copy(q);dummy.scale.set(w,h,d);dummy.updateMatrix();
+    list.push([dummy.matrix.clone(),c]);
+  }
+  const box=(c,x,y,z,w,h,d,r=0)=>instance(boxes,c,x,y,z,w*U,h*U,d*U,r);
+  const pole=(c,x,y,z,r,h)=>instance(cylinders,c,x,y,z,r*2*U,h*U,r*2*U);
+  function wire(a,b,c=0x414345,r=.018){
+    const p=new THREE.Vector3(...a),v=new THREE.Vector3(...b).sub(p);
+    if(v.lengthSq()<.001)return;
+    const mid=p.clone().addScaledVector(v,.5),q=new THREE.Quaternion().setFromUnitVectors(up,v.clone().normalize());
+    instance(cylinders,c,mid.x,mid.y,mid.z,r*2*U,v.length(),r*2*U,0,q);
+  }
+  function reserve(x,z,r,h){
+    props.push({x,z,r});
+    const poly=Array.from({length:8},(_,i)=>[x+r*Math.cos(i*Math.PI/4),z+r*Math.sin(i*Math.PI/4)]);
+    solids.push({minX:x-r,maxX:x+r,minZ:z-r,maxZ:z+r,top:floor+h*U,poly});
+  }
+  function clear(x,z,r,road){
+    if(x<bounds.minX+r||x>bounds.maxX-r||z<bounds.minZ+r||z>bounds.maxZ-r)return false;
+    if(Math.hypot(x-spawn.x,z-spawn.z)<4*U||collide(x,z,buildings,r+.15*U))return false;
+    if(props.some(p=>Math.hypot(p.x-x,p.z-z)<p.r+r+.45*U))return false;
+    return !roads.some(o=>o!==road&&distanceSq(x,z,o.a,o.b)<(o.width/2+r+.25*U)**2);
+  }
+  function batch(list,geometry,name){
+    if(!list.length){geometry.dispose();return;}
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.88}),list.length);
+    list.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new THREE.Color(c));});
+    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.name=name;mesh.receiveShadow=true;group.add(mesh);
+  }
+  let poleCount=0,stallCount=0,binCount=0;
+  const ordered=[...roads].sort((a,b)=>distanceSq(spawn.x,spawn.z,a.a,a.b)-distanceSq(spawn.x,spawn.z,b.a,b.b));
+  for(const road of ordered){
+    const [a,b]=[road.a,road.b],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+    if(road.width<4*U||len<8*U)continue;
+    const tx=dx/len,tz=dz/len,nx=tz,nz=-tx,rot=-Math.atan2(tz,tx);
+    // Raised narrow curbs and broken center markings.
+    for(const side of [-1,1]){
+      const off=road.width/2+.10*U;
+      box(0xd0c6af,(a[0]+b[0])/2+nx*off*side,.133,(a[1]+b[1])/2+nz*off*side,len/U,.045,.16,rot);
+    }
+    if(road.width>=7*U)for(let s=4*U;s<len-4*U;s+=7*U)box(0xdacb9d,a[0]+tx*s,.14,a[1]+tz*s,2.3,.018,.09,rot);
+    for(const side of [-1,1]){
+      let previous=null;
+      const off=(road.width/2+.83*U)*side;
+      const count=Math.max(1,Math.floor(len/(15*U)));
+      for(let j=0;j<count&&poleCount<100;j++){
+        const s=(j+.5)*len/count,x=a[0]+tx*s+nx*off,z=a[1]+tz*s+nz*off;
+        if(!clear(x,z,.20*U,road)){previous=null;continue;}
+        const h=5.8,y=floor+h*U;
+        pole(0x9b9890,x,floor+h*U/2,z,.115,h);
+        pole(0x676b69,x,floor+.24*U,z,.15,.48);
+        box(0x6e7472,x,y-.18*U,z,1.05,.10,.13,rot);
+        const tip=[x-nx*side*1.12*U,y-.24*U,z-nz*side*1.12*U];
+        wire([x,y-.48*U,z],tip,0x676d6e,.055);
+        box(0xe3dbc0,tip[0],tip[1]-.05*U,tip[2],.32,.12,.42,rot);
+        for(const k of [-.34,.34]){
+          const px=x+tx*k*U,pz=z+tz*k*U;
+          pole(0xb0a58f,px,y-.06*U,pz,.07,.20);
+          if(previous&&Math.hypot(x-previous.x,z-previous.z)<26*U){
+            const pa=[previous.x+tx*k*U,previous.y,previous.z+tz*k*U],pb=[px,y,pz],mid=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2-.40*U,(pa[2]+pb[2])/2];
+            wire(pa,mid);wire(mid,pb);
+          }
+        }
+        previous={x,y,z};reserve(x,z,.19*U,h);poleCount++;
+      }
+      // Small stalls occupy wider free setbacks, never the driving lane.
+      const s=len*.38,offset=(road.width/2+1.75*U)*side,x=a[0]+tx*s+nx*offset,z=a[1]+tz*s+nz*offset;
+      if(stallCount<22&&len>14*U&&clear(x,z,1.05*U,road)){
+        const c=stalls[stallCount%stalls.length],w=1.65,d=1.02,h=2.05;
+        const at=(lx,lz)=>[x+tx*lx*U+nx*lz*U,z+tz*lx*U+nz*lz*U];
+        box(0x796d60,x,floor+.86*U,z,w,.12,d,rot);
+        box(0x918479,x,floor+.44*U,z,w*.86,.78,d*.72,rot);
+        for(const lx of [-w/2,w/2])for(const lz of [-d/2,d/2]){
+          const [px,pz]=at(lx,lz);pole(0x6a6c6c,px,floor+h*U/2,pz,.035,h);
+        }
+        box(c,x,floor+h*U,z,w+.25,.13,d+.32,rot);
+        for(let i=0;i<6;i+=2){
+          const [px,pz]=at(-w/2+(i+.5)*w/6,0);
+          box(0xe4d8ba,px,floor+(h+.075)*U,pz,w/6,.022,d+.30,rot);
+        }
+        for(let i=0;i<4;i++){
+          const [px,pz]=at(-.55+i*.35,0);
+          box([0xbf6943,0xd4b55d,0x739353,0xb4805c][i],px,floor+1.02*U,pz,.30,.20,.45,rot);
+        }
+        reserve(x,z,1.02*U,1.0);stallCount++;
+      }
+      const t=len*.72,bx=a[0]+tx*t+nx*(road.width/2+.85*U)*side,bz=a[1]+tz*t+nz*(road.width/2+.85*U)*side;
+      if(binCount<35&&len>12*U&&clear(bx,bz,.29*U,road)){
+        pole(0x455752,bx,floor+.40*U,bz,.22,.80);
+        pole(0x303d3c,bx,floor+.83*U,bz,.25,.08);
+        reserve(bx,bz,.26*U,.87);binCount++;
+      }
+    }
+  }
+  batch(boxes,new THREE.BoxGeometry(1,1,1),"Puestos, banquetas y señales");
+  batch(cylinders,new THREE.CylinderGeometry(.5,.5,1,8),"Postes, cableado y mobiliario");
+  return solids;
+}
+\nexport function buildRealTepito(scene,data){
   const ways=validate(data),group=new THREE.Group();group.name="Tepito OSM";
   const buildings=[],roads=[],geos=[],roadGeos=[],walkGeos=[],candidates=[];
   const paints=[0xcab99b,0xd5c0ad,0xb7b8a7,0xc68c76,0x93a6a7,0xd1c9a4,0xbba6a3];
@@ -308,15 +411,16 @@ export function buildRealTepito(scene,data){
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(bounds.maxX-bounds.minX+4,bounds.maxZ-bounds.minZ+4),new THREE.MeshStandardMaterial({color:0xa7a39a,roughness:1}));
   ground.rotation.x=-Math.PI/2;ground.position.set((bounds.minX+bounds.maxX)/2,.09,(bounds.minZ+bounds.maxZ)/2);ground.receiveShadow=true;group.add(ground);
   addStreetFacades(group,buildings,roads,spawn);
+  const furniture=addUrbanDetails(group,buildings,roads,spawn);const obstacles=buildings.concat(furniture);
   scene.add(group);
   function move(p,v,dt){
     const x=THREE.MathUtils.clamp(p.x+v.x*dt,bounds.minX,bounds.maxX);
-    if(!collide(x,p.z,buildings))p.x=x;else v.x=0;
+    if(!collide(x,p.z,obstacles))p.x=x;else v.x=0;
     const z=THREE.MathUtils.clamp(p.z+v.z*dt,bounds.minZ,bounds.maxZ);
-    if(!collide(p.x,z,buildings))p.z=z;else v.z=0;
+    if(!collide(p.x,z,obstacles))p.z=z;else v.z=0;
   }
   function dispose(){group.removeFromParent();group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});}
-  return {group,buildings,roads,spawn,move,dispose};
+  return {group,buildings,roads,spawn,move,dispose,obstacles};
 }
 export function drawRealMap(g,world,position){
   const scale=Math.min(300/(bounds.maxX-bounds.minX),300/(bounds.maxZ-bounds.minZ));
