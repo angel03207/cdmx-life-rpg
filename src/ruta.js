@@ -1,6 +1,6 @@
 import * as T from '../vendor/three/build/three.module.js';
 import {U} from './barrio.js?v=2';
-import {bounds,polygonBlocks} from './realmap.js?v=14';
+import {bounds,polygonBlocks} from './realmap.js?v=15';
 
 // Coordinates in the bundled OSM excerpt, in world units.
 const stops=[

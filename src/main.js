@@ -1,4 +1,4 @@
-import {places,region,addAtlas} from "./mexico.js?v=14";
+import {places,region,addAtlas} from "./mexico.js?v=15";
 import * as THREE from "../vendor/three/build/three.module.js";
 import { GLTFLoader } from "../vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { moveWithCollisions, shortenCamera } from "./barrio.js?v=2";
@@ -10,7 +10,7 @@ async function loadRealMapModule(){
   let timer;
   try{
     realMapModule=await Promise.race([
-      import("./realmap.js?v=14"),
+      import("./realmap.js?v=15"),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo agotado al cargar el módulo del mapa")),12000);})
     ]);
     return realMapModule;
@@ -1477,7 +1477,7 @@ async function loadZone(place){
   report("Preparando "+place[0]+"…");
   try{
     const map=await loadRealMapModule();
-    const route=await import("./ruta.js?v=14");
+    const route=await import("./ruta.js?v=15");
     const data=home?await map.getGeodata(report):await region(place,report);
     report("Construyendo "+place[0]+"…");
     await new Promise(resolve=>setTimeout(resolve,50));
@@ -1639,8 +1639,30 @@ fade.addColorStop(0,"#191214ab");fade.addColorStop(1,"#19121400");
 brush.fillStyle=fade;brush.fillRect(0,0,128,128);
 const contact=new THREE.Mesh(new THREE.PlaneGeometry(1.65,1.25),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shade),transparent:true,depthWrite:false}));
 contact.rotation.x=-Math.PI/2;scene.add(contact);
+const placeTag=document.createElement("div");placeTag.id="placeTag";root.append(placeTag);
+const projected=new THREE.Vector3();
+function showNearest(){
+  placeTag.hidden=true;
+  if(!realWorld)return;
+  const p=player.position;
+  let best=46,selected=null;
+  for(const o of realWorld.pois){
+    const d=Math.hypot(p.x-o.x,p.z-o.z);
+    if(d>best||d<1)continue;
+    projected.set(o.x,3.7,o.z).project(camera);
+    if(projected.z>1||projected.z<0||Math.abs(projected.x)>.65||projected.y>.57||projected.y<-.35)continue;
+    best=d;selected=o;
+    placeTag.style.left=(50+projected.x*50)+"%";placeTag.style.top=(50-projected.y*50)+"%";
+  }
+  if(selected){
+    const label=selected.name+" · "+Math.round(best/1.485714)+" m";
+    if(placeTag.textContent!==label)placeTag.textContent=label;
+    placeTag.hidden=false;
+  }
+}
 function animate() {
   requestAnimationFrame(animate);
+  if(mapOpen||document.hidden){clock.getDelta();return;}
   const delta=Math.min(clock.getDelta(),.04);
   idleTime+=delta;
   stepJump(delta);
@@ -1714,6 +1736,7 @@ function animate() {
   updateLocalShadows(player.position);
   realWorld?.tick?.(player.position,cameraYaw,mapOpen);
   renderer.render(scene,camera);
+  showNearest();
 }
 loading.textContent="Dibujando primera escena…";
 animate();

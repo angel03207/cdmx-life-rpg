@@ -1,0 +1,38 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDMX LIFE RPG · Prueba de mapas</title>
+<style>body{background:#12252c;color:white;font:16px system-ui;max-width:860px;margin:auto;padding:20px}strong{color:#ffd166}button,a{background:#ffd166;color:#17212c;border:0;padding:10px;border-radius:8px}li{padding:5px}li.fail{color:#ff997f}</style>
+<h1>Prueba de mapas de México</h1>
+<p>Comprueba la descarga de planos, la construcción 3D y el punto de partida. Descarga datos de 43 zonas. Se recomienda Wi-Fi.</p>
+<button>Probar los 43 destinos</button> <a href="./?v=15">Abrir juego</a>
+<p><strong id="progress">Sin iniciar</strong></p><ol></ol>
+<script type="module">
+import {Scene} from './vendor/three/build/three.module.js';
+import {places,region} from './src/mexico.js?v=15';
+import {getGeodata,buildRealTepito,polygonBlocks} from './src/realmap.js?v=15';
+const go=document.querySelector('button'),list=document.querySelector('ol'),progress=document.querySelector('#progress');
+go.onclick=async()=>{
+  go.disabled=true;list.replaceChildren();
+  let cursor=0,ok=0,done=0;
+  const rows=places.map(([name])=>{const row=document.createElement('li');row.textContent=name;list.append(row);return row;});
+  const scene=new Scene();
+  async function check(){
+    while(cursor<places.length){
+      const i=cursor++,p=places[i],row=rows[i];
+      let w;
+      try{
+        row.textContent+=' · Cargando';
+        const data=i===0?await getGeodata():await region(p,()=>{});
+        w=buildRealTepito(scene,data,i===0?null:p);
+        if(w.obstacles.some(b=>polygonBlocks(w.spawn.x,w.spawn.z,b.poly,.39)))throw Error('Punto bloqueado');
+        if(!w.buildings.length||!w.roads.length)throw Error('Plano incompleto');
+        row.textContent=p[0]+' · '+w.buildings.length+' edificios · '+w.roads.length+' tramos · '+w.pois.length+' lugares';
+        ok++;
+      }catch(e){row.className='fail';row.textContent=p[0]+' · Error · '+e.message;}
+      finally{w?.dispose();done++;progress.textContent=done+' de '+places.length+' revisados · '+ok+' correctos · '+(done-ok)+' fallos';}
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+  }
+  await Promise.all([check(),check()]);go.disabled=false;
+};
+</script></html>

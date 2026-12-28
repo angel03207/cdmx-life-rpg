@@ -42,3 +42,8 @@ canvas { touch-action: none; display: block; width: 100%; height: 100%; }
 #atlas [role=status]{color:#ffda7e}
 #ruta{max-width:44%;overflow-wrap:anywhere}
 @media(orientation:portrait){#ruta{max-width:85%}}
+#city-map-panel [hidden]{display:none!important}
+#placeTag{position:absolute;z-index:2;transform:translate(-50%,-100%);font:600 12px system-ui;color:#fff;background:#10222ac9;border-bottom:2px solid #ffca62;border-radius:6px;padding:5px 9px;pointer-events:none;max-width:40vw;text-align:center}
+#placeTag:empty{display:none}
+#status{max-width:25vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:portrait){#status{max-width:49vw}}
