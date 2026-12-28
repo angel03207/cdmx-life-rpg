@@ -612,7 +612,8 @@ player.position.set(0,0.12,5);
 scene.add(player);
 
 // V6: imported rigged mesh. Keep the procedural character as a safe fallback.
-let heroMixer=null, heroActions={}, heroCurrent=null, heroModel=null;
+let heroMixer=null, heroActions={}, heroModel=null;
+let heroWeights={idle:1,walk:0,run:0};
 let heroState="Cargando modelo V6…";
 const oldCharacterParts=player.children.slice();
 // Hide skin underneath the old outfit to prevent visible intersections.
@@ -738,9 +739,23 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     };
     const idleClip=idle?inPlace(idle):inPlace(walk);
     heroActions={idle:mixer.clipAction(idleClip),walk:mixer.clipAction(inPlace(walk)),run:mixer.clipAction(inPlace(run))};
+    // Keep all three clips active. Blend by actual movement speed instead of
+    // restarting an animation each time the joystick crosses a threshold.
+    heroWeights={idle:1,walk:0,run:0};
+    for(const [name,action] of Object.entries(heroActions)){
+      action.setLoop(THREE.LoopRepeat,Infinity);
+      action.setEffectiveWeight(heroWeights[name]);
+      action.play();
+    }
     if(!idle){heroActions.idle.time=idleClip.duration*.24;heroActions.idle.paused=true;}
-    heroActions.idle.play();heroCurrent=heroActions.idle;
-    if(heroMixer){heroMixer.stopAllAction();if(heroModel)player.remove(heroModel);}
+    if(heroMixer){
+      heroMixer.stopAllAction();
+      if(heroModel){
+        const oldModel=heroModel.children[0];
+        if(oldModel)heroMixer.uncacheRoot(oldModel);
+        player.remove(heroModel);
+      }
+    }
     player.add(holder);
     for(const o of oldCharacterParts)o.visible=false;
     heroModel=holder;heroMixer=mixer;heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
@@ -756,18 +771,30 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     console.warn("CDMX V6: keeping safe fallback",error);
   }
 }
-function updateHeroAnimation(delta,strength,run){
+function updateHeroAnimation(delta, movementSpeed){
   if(!heroMixer)return;
-  const mode=strength<.025?"idle":run>.45?"run":"walk";
-  const next=heroActions[mode];
-  if(next!==heroCurrent){
-    heroCurrent.fadeOut(.18);
-    next.reset().fadeIn(.18).play();
-    if(mode==="idle"&&next.getClip().name.toLowerCase().includes("walk")){next.time=next.getClip().duration*.24;next.paused=true;}
-    heroCurrent=next;
+  // Actual horizontal speed keeps legs moving through acceleration and braking.
+  const moving=THREE.MathUtils.smoothstep(movementSpeed,.06,.65);
+  const running=THREE.MathUtils.smoothstep(movementSpeed,2.35,3.65);
+  const targets={idle:1-moving,walk:moving*(1-running),run:moving*running};
+  const alpha=1-Math.exp(-12*delta);
+  for(const name of ["idle","walk","run"]){
+    heroWeights[name]=THREE.MathUtils.lerp(heroWeights[name],targets[name],alpha);
+    heroActions[name].setEffectiveWeight(heroWeights[name]);
   }
-  if(mode==="walk")next.setEffectiveTimeScale(.65+strength*.55);
-  if(mode==="run")next.setEffectiveTimeScale(.85+run*.2);
+  const walk=heroActions.walk, run=heroActions.run;
+  const walkDuration=walk.getClip().duration, runDuration=run.getClip().duration;
+  // Keep normalized gait phase aligned during a walk/run blend.
+  // Original asset clips are assumed to start on comparable footfalls.
+  if(walkDuration>0 && runDuration>0){
+    const phase=(walk.time/walkDuration)%1;
+    run.time=phase*runDuration;
+    const walkRate=THREE.MathUtils.clamp(movementSpeed/2.2,.30,1.50);
+    const runRate=THREE.MathUtils.clamp(movementSpeed/4.5,.50,1.20);
+    const cyclesPerSecond=THREE.MathUtils.lerp(walkRate/walkDuration,runRate/runDuration,running);
+    walk.setEffectiveTimeScale(cyclesPerSecond*walkDuration);
+    run.setEffectiveTimeScale(cyclesPerSecond*runDuration);
+  }
   heroMixer.update(delta);
 }
 // Import a user-owned GLB directly from Files. Never upload it to a server.
@@ -828,7 +855,7 @@ const stick = document.querySelector("#stick");
 const lookButton = document.querySelector("#look");
 const status = document.querySelector("#status");
 let moveX = 0, moveY = 0, pointerId = null;
-let cameraYaw = 0;
+let cameraYaw = Math.PI;
 let cameraPitch = 0.18;
 
 
@@ -895,7 +922,7 @@ const clock = new THREE.Clock();
 const desiredCamera = new THREE.Vector3(), target = new THREE.Vector3(), aim = new THREE.Vector3();
 const direction=new THREE.Vector3(), velocity=new THREE.Vector3();
 let speed=0, gait=0, nextBlink=3.2, blinkStart=-10;
-camera.position.set(0,3.1,11.1);
+camera.position.set(0,2.47,0.08);
 function animate() {
   requestAnimationFrame(animate);
   const delta=Math.min(clock.getDelta(),.04);
@@ -932,7 +959,7 @@ function animate() {
     elbows[i].rotation.x=THREE.MathUtils.lerp(elbows[i].rotation.x,-(.08+Math.max(0,swing)*(.20+.55*run))*gait,ease);
   }
   player.position.y=heroMixer ? .12 : .12+(1-Math.cos(walkTime*2))*.013*gait;
-  updateHeroAnimation(delta,strength,run);
+  updateHeroAnimation(delta,velocity.length());
   // Small secondary hand motions, with the sleeve and skin following their bones.
   for(let i=0;i<2;i++){
     wrists[i].rotation.x=THREE.MathUtils.lerp(wrists[i].rotation.x,.045*Math.sin(walkTime+i*Math.PI)*gait,ease);
