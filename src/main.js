@@ -763,6 +763,95 @@ function polishImportedHero(model){
 }
 // Non-destructive proportions for an imported cartoon character. Keep the
 // original skin, bind pose, clothing and animation clips in the saved GLB.
+// Optional original streetwear accessories, fitted to the imported rig.
+function fitUrbanAccessories(model,holder){
+  if(new URLSearchParams(location.search).get("estilo")==="original")return 0;
+  holder.updateWorldMatrix(true,true);
+  const box=new THREE.Box3().setFromObject(model);
+  const h=box.max.y-box.min.y;
+  if(!Number.isFinite(h)||h<.01)return 0;
+  const center=box.getCenter(new THREE.Vector3());
+  const normalizeName=o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,"");
+  const bones=[];
+  model.traverse(o=>{if(o.isBone)bones.push(o);});
+  const neck=bones.find(o=>/(neck|neck01|neckjoint)$/.test(normalizeName(o)));
+  const chest=bones.find(o=>/(upperchest|chest|spine2|spine02|spine03)$/.test(normalizeName(o)));
+  const metal=new THREE.MeshStandardMaterial({color:0xc5c8ce,metalness:.65,roughness:.32});
+  const darkMetal=new THREE.MeshStandardMaterial({color:0x7a8592,metalness:.5,roughness:.45});
+  let count=0;
+  // Gather actual rest-pose surface vertices rather than guessing body width.
+  const points=[], v=new THREE.Vector3();
+  model.traverse(o=>{
+    if(!o.isMesh||!o.geometry?.attributes?.position)return;
+    const n=o.geometry.attributes.position.count;
+    for(let i=0;i<n;i+=Math.max(1,Math.ceil(n/120000))){
+      o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld);
+      if(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z))points.push(v.clone());
+    }
+  });
+  if(neck && chest){
+    const p=neck.getWorldPosition(new THREE.Vector3());
+    const level=(p.y-box.min.y)/h;
+    if(level>.65&&level<.94){
+      const collar=points.filter(q=>Math.abs(q.y-p.y)<h*.025&&Math.abs(q.x-p.x)<h*.105);
+      const front=points.filter(q=>Math.abs(q.y-(p.y-h*.082))<h*.028&&Math.abs(q.x-p.x)<h*.045);
+      if(collar.length>=6&&front.length>=6){
+        const cb=new THREE.Box3().setFromPoints(collar);
+        const size=cb.getSize(new THREE.Vector3());
+        if(size.x>h*.025&&size.x<h*.21&&size.z>h*.018&&size.z<h*.22){
+          const c=cb.getCenter(new THREE.Vector3());
+          const rx=size.x*.55+h*.006,rz=size.z*.55+h*.006;
+          const frontZ=Math.max(...front.map(q=>q.z))+h*.012;
+          const chain=new THREE.Group();chain.name="CDMX.urban.chain";
+          const path=new THREE.CatmullRomCurve3([
+            new THREE.Vector3(c.x-rx,c.y,c.z),
+            new THREE.Vector3(c.x-rx*.7,p.y-h*.032,frontZ),
+            new THREE.Vector3(p.x,p.y-h*.082,frontZ),
+            new THREE.Vector3(c.x+rx*.7,p.y-h*.032,frontZ),
+            new THREE.Vector3(c.x+rx,c.y,c.z),
+            new THREE.Vector3(c.x,c.y,c.z-rz)
+          ],true);
+          const necklace=new THREE.Mesh(new THREE.TubeGeometry(path,48,h*.0024,6,true),metal);
+          chain.add(necklace);
+          const pendant=new THREE.Mesh(new THREE.BoxGeometry(h*.020,h*.027,h*.005),metal);
+          pendant.position.set(p.x,p.y-h*.095,frontZ+h*.003);
+          chain.add(pendant);
+          holder.add(chain);holder.updateWorldMatrix(true,true);chest.attach(chain);count++;
+        }
+      }
+    }
+  }
+  // A narrow bracelet follows a detected wrist, using the forearm axis.
+  const wrist=bones.find(o=>/(righthand|rightwrist|handr|wristr|rhand|rwrist)$/.test(normalizeName(o)));
+  if(wrist && wrist.parent?.isBone){
+    const p=wrist.getWorldPosition(new THREE.Vector3());
+    const axis=wrist.parent.getWorldPosition(new THREE.Vector3()).sub(p);
+    if(axis.length()>h*.04 && axis.length()<h*.28){
+      axis.normalize();
+      const c=p.clone().addScaledVector(axis,h*.018);
+      const radii=[];
+      for(const q of points){
+        v.copy(q).sub(c);
+        const along=v.dot(axis);
+        if(Math.abs(along)>h*.009)continue;
+        const radius=v.addScaledVector(axis,-along).length();
+        if(radius<h*.042)radii.push(radius);
+      }
+      if(radii.length>=6){
+        radii.sort((a,b)=>a-b);
+        const radius=radii[Math.floor((radii.length-1)*.95)]+h*.002;
+        if(radius>h*.009&&radius<h*.039){
+          const bracelet=new THREE.Mesh(new THREE.TorusGeometry(radius,h*.003,7,28),darkMetal);
+          bracelet.name="CDMX.urban.bracelet";
+          bracelet.position.copy(c);
+          bracelet.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),axis);
+          holder.add(bracelet);holder.updateWorldMatrix(true,true);wrist.parent.attach(bracelet);count++;
+        }
+      }
+    }
+  }
+  return count;
+}
 function prepareHeroProportions(model,holder){
   if(new URLSearchParams(location.search).get("proporciones")==="original")return null;
   model.updateWorldMatrix(true,true);
@@ -831,6 +920,11 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     }
     // Apply proportions only to user-imported or Meshy models. The original
     // built-in character already has its own human anatomy proportions.
+    let urbanAccessories=0;
+    if(localBuffer||useMeshy){
+      try{urbanAccessories=fitUrbanAccessories(model,holder);}
+      catch(error){console.warn("CDMX: optional urban accessories skipped",error);}
+    }
     let nextProportions=null;
     if(localBuffer||useMeshy){
       try{nextProportions=prepareHeroProportions(model,holder);}
@@ -876,6 +970,7 @@ async function loadHeroModel(useMeshy=new URLSearchParams(location.search).get("
     applyHeroProportions(heroProportions);
     heroState=localBuffer?"Protagonista importado · GLB":useMeshy?"Modelo Meshy · Protagonista":capReady?"Modelo V7 · Gorra urbana":"Modelo V6 · Base humana";
     if(heroProportions)heroState+=" · Anatomía";
+    if(urbanAccessories)heroState+=" · Urbano";
     console.info("CDMX V6: imported rig ready",gltf.animations.map(a=>a.name),heroProportions?"anatomy adjusted":"original proportions");
     return true;
   }catch(error){
