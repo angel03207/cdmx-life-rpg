@@ -128,7 +128,7 @@ for (let x = -45; x <= 45; x += 18) {
 const player = new THREE.Group();
 const skinMat = new THREE.MeshStandardMaterial({ color: 0x965b42, roughness: 0.86 });
 const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.92 });
-const pantsMat = new THREE.MeshStandardMaterial({ color: 0xb8c3c5, roughness: 0.96 });
+const pantsMat = new THREE.MeshStandardMaterial({ color: 0x9eafb5, roughness: 0.96 });
 const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ed, roughness: 0.82 });
 const greenMat = new THREE.MeshStandardMaterial({ color: 0x24734a, roughness: 0.72 });
 const capMat = new THREE.MeshStandardMaterial({ color: 0x263f5c, roughness: 0.88 });
@@ -155,18 +155,18 @@ function limbBetween(a, b, radius, material, parent) {
 // Jeans and articulated legs.
 const leftLeg = new THREE.Group(); leftLeg.position.set(-0.2, 1.02, 0); player.add(leftLeg);
 const rightLeg = new THREE.Group(); rightLeg.position.set(0.2, 1.02, 0); player.add(rightLeg);
-limbBetween([0, 0, 0], [-0.035, -0.78, 0.015], 0.165, pantsMat, leftLeg);
-limbBetween([0, 0, 0], [0.035, -0.78, 0.015], 0.165, pantsMat, rightLeg);
+limbBetween([0, 0, 0], [-0.035, -0.78, 0.015], 0.145, pantsMat, leftLeg);
+limbBetween([0, 0, 0], [0.035, -0.78, 0.015], 0.145, pantsMat, rightLeg);
 for (const [parent, x] of [[leftLeg,-0.035],[rightLeg,0.035]]) {
-  characterPart(new THREE.BoxGeometry(0.35, 0.16, 0.52), shoeMat, x, -0.88, 0.17, parent);
+  characterPart(new THREE.BoxGeometry(0.33, 0.14, 0.48), shoeMat, x, -0.88, 0.17, parent);
   for (let i = -1; i <= 1; i++) characterPart(new THREE.BoxGeometry(0.035, 0.025, 0.32), greenMat, x + i * 0.075, -0.79, 0.18, parent);
-  characterPart(new THREE.BoxGeometry(0.36, 0.045, 0.52), darkMat, x, -0.965, 0.17, parent);
+  characterPart(new THREE.BoxGeometry(0.34, 0.04, 0.48), darkMat, x, -0.965, 0.17, parent);
 }
 // Waist, belt and fitted white T-shirt.
 characterPart(new THREE.CylinderGeometry(0.29, 0.31, 0.22, 12), pantsMat, 0, 1.02, 0);
 characterPart(new THREE.BoxGeometry(0.58, 0.055, 0.07), darkMat, 0, 1.13, 0.28);
 characterPart(new THREE.BoxGeometry(0.09, 0.07, 0.035), silverMat, 0, 1.13, 0.32);
-characterPart(new THREE.CapsuleGeometry(0.39, 0.62, 6, 14), shirtMat, 0, 1.48, 0);
+characterPart(new THREE.CapsuleGeometry(0.35, 0.66, 6, 14), shirtMat, 0, 1.48, 0);
 characterPart(new THREE.CylinderGeometry(0.125, 0.13, 0.19, 12), skinMat, 0, 2.0, 0);
 // Mangas cortas blancas para que la camiseta tenga silueta de playera real.
 characterPart(new THREE.CapsuleGeometry(0.16,0.17,4,10), shirtMat, -0.43,1.69,0);
@@ -197,7 +197,7 @@ characterPart(new THREE.BoxGeometry(0.035,0.035,0.02),silverMat,0,1.02,0.31);
 
 // Head and facial features.
 const head = new THREE.Group(); head.position.set(0, 2.28, 0); player.add(head);
-characterPart(new THREE.SphereGeometry(0.29, 24, 18), skinMat, 0, 0, 0.015, head);
+characterPart(new THREE.SphereGeometry(0.305, 24, 18), skinMat, 0, 0, 0.015, head);
 characterPart(new THREE.SphereGeometry(0.065, 12, 10), skinMat, -0.285, 0, 0, head);
 characterPart(new THREE.SphereGeometry(0.065, 12, 10), skinMat, 0.285, 0, 0, head);
 characterPart(new THREE.SphereGeometry(0.034, 10, 8), skinMat, 0, -0.045, 0.285, head);
@@ -213,8 +213,19 @@ const nose = characterPart(new THREE.ConeGeometry(0.045,0.11,8),skinMat,0,-0.035
 nose.rotation.x = Math.PI / 2;
 characterPart(new THREE.BoxGeometry(0.085,0.018,0.025),darkMat,0,-0.16,0.276,head);
 
+// Facial finishing: subtle cheek shading, ears and a small chin beard.
+const beardMat = new THREE.MeshStandardMaterial({ color: 0x33241f, roughness: 1 });
+characterPart(new THREE.SphereGeometry(0.105, 12, 8), beardMat, 0, -0.205, 0.205, head);
+characterPart(new THREE.BoxGeometry(0.16,0.035,0.025), skinMat, 0, -0.18, 0.272, head);
+for (const x of [-0.29,0.29]) {
+  characterPart(new THREE.SphereGeometry(0.022,8,6), silverMat, x, -0.015, 0.045, head);
+}
+// Fine shirt hem and side seams add definition without changing the approved outfit.
+for (const side of [-1,1]) {
+  const seam = characterPart(new THREE.BoxGeometry(0.012,0.46,0.012), collarMat, side*0.335, 1.43, 0.12);
+}
 // Short dark hair visible below the backward cap.
-characterPart(new THREE.SphereGeometry(0.275, 18, 12, 0, Math.PI*2, 0, Math.PI/2), darkMat, 0, 0.08, -0.015, head);
+characterPart(new THREE.SphereGeometry(0.29, 18, 12, 0, Math.PI*2, 0, Math.PI/2), darkMat, 0, 0.08, -0.015, head);
 characterPart(new THREE.BoxGeometry(0.32,0.09,0.16), darkMat, 0, -0.12, -0.17, head);
 // Backward cap: crown, rear strap and brim facing behind.
 characterPart(new THREE.CylinderGeometry(0.27,0.29,0.16,20), capMat, 0, 0.22, 0, head);
